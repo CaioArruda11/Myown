@@ -1,0 +1,12 @@
+{
+  "name": "portal-escala",
+  "private": true,
+  "scripts": {
+    "demo": "node build.cjs demo",
+    "corporativo": "node build.cjs corporate"
+  },
+  "dependencies": {
+    "@azure/msal-browser": "5.31.2",
+    "esbuild": "0.27.7"
+  }
+}

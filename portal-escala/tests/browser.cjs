@@ -1,0 +1,117 @@
+// Requer Playwright e Chrome. Rode após node build.cjs demo e corporate.
+const {chromium} = require("playwright");
+const {pathToFileURL} = require("node:url");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const file = folder => pathToFileURL(path.resolve(__dirname,"../dist",folder,"index.html")).href;
+const screenshots = process.env.PORTAL_SCREENSHOTS;
+const shot = async (page,name) => {
+  if (screenshots) await page.screenshot({path:path.join(screenshots,name+".png"),fullPage:true,animations:"disabled"});
+};
+
+(async()=>{
+  const browser=await chromium.launch({channel:"chrome",headless:true});
+  const faults=[];
+  try {
+    for(const width of [1440,768,390,320]) {
+      const context=await browser.newContext({viewport:{width,height:880},timezoneId:"America/Sao_Paulo",
+        isMobile:width<=390,hasTouch:width<=390,reducedMotion:width===1440?"no-preference":"reduce"});
+      const page=await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.on("pageerror",e=>faults.push(e.message));
+      page.on("console",msg=>{if(msg.type()==="error") faults.push(msg.text());});
+      await context.route(/^https?:/,route=>{faults.push(route.request().url());return route.abort();});
+      const $=selector=>page.locator(selector);
+      const checkFit=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,await $("#title").textContent()+" "+width);
+      await page.goto(file("demo"));
+      assert.deepEqual(faults,[]);
+      await $("#portal").waitFor();
+      assert.equal(await $(".day").count(),7);
+      assert.equal(await $("#metrics article").count(),5);
+      const stamps=await $(".day i").evaluateAll(els=>els.map(el=>getComputedStyle(el).animationName));
+      assert.ok(stamps.every(name=>name===(width===1440?"stamp":"none")));
+      await checkFit();
+      await $("#next-week").click();
+      await $("#prev-week").click();
+      await $("#strip .day.work").first().focus();
+      await page.keyboard.press("Enter");
+      await $("#shift").selectOption("2");
+      await $("#strip .day:not(.work)").first().click();
+      assert.equal(await $("#shift").count(),0);
+      await $("#strip .day.work").first().click();
+      assert.equal(await $("#shift").inputValue(),"2");
+      await $("#today").click();
+      await shot(page,"individual-"+width);
+      await $('[data-view="team"]').click();
+      assert.equal(await $("#calendar tbody tr").count(),11);
+      assert.ok(await $("#calendar .date").count()>=89);
+      assert.equal(await $("#calendar .date.weekend").count()>0,true);
+      await checkFit();
+      await shot(page,"equipe-"+width);
+      await $("#supervisor").selectOption("S01");
+      assert.equal(await $("#calendar tbody tr").count(),5);
+      await $("#area").selectOption("Campo");
+      assert.equal(await $("#calendar tbody tr").count(),3);
+      await $("#search").fill("Lia");
+      assert.equal(await $("#calendar tbody tr").count(),1);
+      await $("#weekday").selectOption("6");
+      assert.ok(await $("#calendar .date").count()>=12);
+      await $("#kind").selectOption("T");
+      assert.equal(await $("#calendar .cell.F").count(),0);
+      await $("#clear").click();
+      await $("#calendar [data-jump]").last().click();
+      await $("#calendar tbody tr").last().locator("button").last().click();
+      assert.equal(await $("#subject").inputValue(),"T08");
+      await $("#profile").selectOption("T01");
+      assert.equal(await $("#tabs").isVisible(),false);
+      assert.equal(await $("#subject option").count(),1);
+      assert.equal(await $("#calendar tbody tr").count(),1);
+      await $("#profile").selectOption("C02");
+      assert.equal(await $("#subject option").count(),4);
+      await $("#profile").selectOption("S01");
+      assert.equal(await $("#subject option").count(),5);
+      await $('[data-view="plan"]').click();
+      assert.equal(await $('[name="who"]').count(),5);
+      await $("#minimum").fill("100");
+      await $("#planner [type=submit]").click();
+      await $(".conflict").waitFor();
+      assert.equal(await $("#publish").count(),0);
+      await $("#minimum").fill("0");
+      await $("#offset").selectOption("2");
+      await $("#planner [type=submit]").click();
+      await checkFit();
+      if(!await $("#publish").count()) console.log(await $("#review").textContent().then(s=>s.slice(0,450)));
+      await $("#publish").waitFor();
+      await shot(page,"conferencia-"+width);
+      const proposed=await $("#preview-grid tbody tr").first().locator(".cell").allTextContents();
+      await $("#publish").click();
+      await $("#notice").waitFor();
+      assert.match(await $("#notice").textContent(),/publicada/);
+      await page.reload();
+      await $("#profile").selectOption("S01");
+      await $('[data-view="team"]').click();
+      assert.deepEqual(await $("#calendar tbody tr").first().locator(".cell").allTextContents(),proposed);
+      await $('[data-view="plan"]').click();
+      assert.equal(await $("#offset").inputValue(),"2");
+      await $("#planner [type=submit]").click();
+      await page.evaluate(()=>{
+        const db=JSON.parse(localStorage.getItem("escala-demo-v2"));
+        db.version="24";
+        localStorage.setItem("escala-demo-v2",JSON.stringify(db));
+      });
+      await $("#publish").click();
+      await $("#notice").waitFor();
+      assert.match(await $("#notice").textContent(),/Outra publicação/);
+      assert.deepEqual(faults,[]);
+      await context.close();
+      console.log(width,"px · navegação, filtros, perfis, conflitos, publicação, recarga e versão OK");
+    }
+    const prod=await browser.newPage();
+    await prod.route("**/*",route=>route.request().url().startsWith("file:")?route.continue():route.abort());
+    await prod.goto(file("corporate"));
+    await prod.locator("#gate button").waitFor({timeout:4000});
+    assert.equal(await prod.locator("#portal").isVisible(),false);
+    assert.equal(await prod.evaluate(()=>window.PortalSource?.demo),false);
+    console.log("Produção sem configuração · acesso fechado");
+  } finally { await browser.close(); }
+})().catch(error=>{console.error(error);process.exitCode=1;});
