@@ -21,10 +21,10 @@ window.Hours = (() => {
     const t=Number(ref.slice(0,4))*12+Number(ref.slice(5))-1+n;
     return Math.floor(t/12)+"-"+String(t%12+1).padStart(2,"0");
   };
+  const lastDay=m=>m+"-"+String(new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5)),0)).getUTCDate()).padStart(2,"0");
   // Cada mês pode ser compensado até o último dia do sexto mês seguinte.
   const deadline=month=>{
-    const m=shift(month,6);
-    return m+"-"+String(new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5)),0)).getUTCDate()).padStart(2,"0");
+    return lastDay(shift(month,6));
   };
   const middle=w=>w.x+w.w/2;
 
@@ -175,5 +175,5 @@ window.Hours = (() => {
     if(!pages.some(p=>p.length)) throw Error("O PDF é uma imagem, sem texto para ler. Use o arquivo original gerado pela folha, não uma digitalização.");
     return parse(pages,known);
   }
-  return {parse,read,minutes,clock,key,deadline,MONTHS};
+  return {parse,read,minutes,clock,key,deadline,lastDay,MONTHS};
 })();

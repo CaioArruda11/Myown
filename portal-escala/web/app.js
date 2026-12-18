@@ -5,7 +5,7 @@
   const all = selector => Array.from(document.querySelectorAll(selector));
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const option = (id,text) => `<option value="${esc(id)}">${esc(text)}</option>`;
-  const roles = {tecnico:"Técnico",supervisor:"Supervisor",coordenador:"Coordenador"};
+  const roles = {tecnico:"Técnico",supervisor:"Supervisor",coordenador:"Coordenador",gerente:"Gestor"};
   const days = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
   const months = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
   const fmt = (iso,opts) => new Date(iso).toLocaleDateString("pt-BR",{timeZone:"UTC",...opts});
@@ -151,9 +151,9 @@
       $("footer").innerHTML='<span>Demonstração com dados fictícios. As publicações ficam só neste navegador.</span><button id="reset" class="text-button">Restaurar demonstração</button>';
       $("reset").onclick=()=>{ source.reset(); start(); };
     } else {
-      $("identity").innerHTML = `<span>${esc(me.name)} · ${roles[me.role]}</span><button id="logout">Sair</button>`;
-      $("logout").onclick=()=>source.logout();
-      $("footer").textContent = "Escala publicada. Os indicadores usam dias previstos na escala.";
+      $("identity").innerHTML = `<span>${esc(me.name)} · ${roles[me.role]}</span>${source.logout?'<button id="logout">Sair</button>':""}`;
+      if(source.logout) $("logout").onclick=()=>source.logout();
+      $("footer").textContent = "Os indicadores usam os dias previstos na escala publicada.";
     }
   }
   async function start(login=false) {
@@ -171,21 +171,26 @@
       data=await source.state(first,end,today);
       me=user(data.me);
       if (!me || !Object.hasOwn(roles,me.role)) throw Error("Cadastro indisponível.");
-      person=me;
+      session++;
+      const viewer=me.role==="gerente", staff=data.people.filter(p=>p!==me);
+      person=viewer?staff.find(p=>p.role==="tecnico"):me;
       selected=focusDay=today;
       reviewed=null;
       dimmed="";
       report=null;
+      hoursState="";
       document.body.dataset.section="roster";
       renderIdentity();
-      $("subject").innerHTML=data.people.map(p=>option(p.id,p.id===me.id?p.name+" (eu)":p.name)).join("");
+      $("subject").innerHTML=(viewer?staff.filter(p=>p.role==="tecnico").sort((a,b)=>a.name.localeCompare(b.name,"pt-BR")):data.people).map(p=>option(p.id,p.id===me.id?p.name+" (eu)":p.name)).join("");
+      document.querySelector('#tabs [data-view="week"]').lastChild.textContent=viewer?"Semana do técnico":"Minha semana";
       $("tabs").hidden=me.role==="tecnico";
       setupFilters();
       $("gate").hidden=true;
       $("portal").hidden=false;
-      show("week");
+      show(viewer?"team":"week");
     } catch(error) {
-      ready(source?.demo ? "Verifique se o navegador permite armazenamento local e tente novamente." : "Não foi possível acessar a escala. Confira a conta e a configuração do portal.",!source?.demo);
+      if(source?.sharepoint) ready(error.message);
+      else ready(source?.demo ? "Verifique se o navegador permite armazenamento local e tente novamente." : "Não foi possível acessar a escala. Confira a conta e a configuração do portal.",!source?.demo);
       if (source?.demo) console.error(error);
     } finally { pending=false; }
   }
@@ -322,7 +327,9 @@
     $("weekday").innerHTML=option("","Todos")+[1,2,3,4,5,6,0].map(i=>option(i,days[i])).join("");
     $("kind").innerHTML=option("","Todos")+Object.entries(labels).filter(([k])=>used.has(k)).map(([k,v])=>option(k,v)).join("");
     $("area").innerHTML=option("","Todas")+areas.map(a=>option(a,a)).join("");
-    $("supervisor").innerHTML=option("","Todos")+data.people.filter(p=>p.role==="supervisor").map(p=>option(p.id,p.name)).join("");
+    const bosses=byName(data.people.filter(p=>p.role==="coordenador"));
+    $("coordinator").innerHTML=option("","Todos")+bosses.map(p=>option(p.id,p.name)).join("");
+    $("coordinator").parentElement.hidden=!bosses.length;
     for (const id of ["from","to"]) { $(id).min=today; $(id).max=end; }
     resetFilters();
   }
@@ -330,11 +337,25 @@
     $("filters").reset();
     $("from").value=today;
     $("to").value=end;
+    showAll=false;
+    $("coordinator").value=me.role==="coordenador"?me.id:data.focus?.coordinator||"";
+    setupSupervisors();
+    $("supervisor").value=data.focus?.supervisor||"";
+  }
+  const byName = list => [...list].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+  const bossOf = p => p.coordinator ?? user(p.parent)?.parent;
+  // Só os supervisores que têm técnicos com o coordenador escolhido.
+  function setupSupervisors() {
+    const boss=$("coordinator").value, keep=$("supervisor").value;
+    const ids=new Set(data.people.filter(p=>p.role==="tecnico" && (!boss||bossOf(p)===boss)).map(p=>p.parent));
+    $("supervisor").innerHTML=option("","Todos")+byName(data.people.filter(p=>ids.has(p.id))).map(p=>option(p.id,p.name)).join("");
+    $("supervisor").value=ids.has(keep)?keep:"";
   }
   function filteredPeople() {
-    const query=squash($("search").value), area=$("area").value, supervisor=$("supervisor").value;
-    return data.people.filter(p=>squash(p.name+" "+p.id).includes(query) && (!area||area===p.area) &&
-      (!supervisor||supervisor===p.parent||supervisor===p.id));
+    const query=squash($("search").value), area=$("area").value, supervisor=$("supervisor").value, boss=$("coordinator").value;
+    // A gestão mostra apenas técnicos. Quem chefia aparece só nos filtros.
+    return data.people.filter(p=>p.role==="tecnico" && squash(p.name+" "+p.id).includes(query) && (!area||area===p.area) &&
+      (!supervisor||supervisor===p.parent) && (!boss||boss===bossOf(p)));
   }
   // Quantos o gestor pediu em campo. Vale a última publicação que já começou.
   function needed(area,d) {
@@ -344,7 +365,7 @@
     return weekday(d)===6?rule.saturday:weekday(d)===0?rule.sunday:null;
   }
   function coverage(people,d) {
-    const result={field:0,total:0,need:0,rest:0,areas:[]};
+    const result={field:0,total:0,need:0,rest:0,blank:0,areas:[]};
     for(const [area,team] of groupBy(people.filter(active),p=>p.area)) {
       const complete=team.length===data.people.filter(p=>active(p) && p.area===area).length;
       const field=team.filter(p=>codeOf(p,d)==="T").length, need=complete?needed(area,d):null;
@@ -352,9 +373,10 @@
       result.field+=field;
       result.total+=team.length;
       result.rest+=team.filter(p=>resting(codeOf(p,d))).length;
+      result.blank+=team.filter(p=>!codeOf(p,d)).length;
       result.need=need==null||result.need==null?null:result.need+need;
     }
-    result.away=result.total-result.field-result.rest;
+    result.away=result.total-result.field-result.rest-result.blank;
     result.short=result.areas.some(a=>a.need!=null && a.field<a.need);
     return result;
   }
@@ -362,7 +384,8 @@
   function renderTeam() {
     const from=$("from").value, to=$("to").value;
     const valid=from && to && from<=to && from>=today && to<=end;
-    for(const id of ["kpis","cover"]) $(id).hidden=!valid;
+    for(const id of ["kpis","cover","bank"]) $(id).hidden=!valid;
+    loadHours();
     if(!valid) {
       $("calendar").innerHTML=`<p class="no-results">Escolha um período entre ${date(today)} e ${date(end)}.</p>`;
       $("summary").textContent="";
@@ -372,27 +395,39 @@
     const people=filteredPeople(), dow=$("weekday").value, kind=$("kind").value;
     const range=span(from,to).filter(d=>!dow||weekday(d)===Number(dow));
     const matches=range.filter(d=>!kind||people.some(p=>codeOf(p,d)===kind));
-    const visible=kind?people.filter(p=>matches.some(d=>codeOf(p,d)===kind)):people;
+    const owed=$("bank-filter").value;
+    let visible=kind?people.filter(p=>matches.some(d=>codeOf(p,d)===kind)):people;
+    if(owed && report) {
+      const value=p=>{ const b=bankOf(p); return !b?0:owed==="debit"?-b.balance:owed==="credit"?b.balance:b[owed]; };
+      visible=visible.filter(p=>value(p)>0).sort((a,b)=>value(b)-value(a));
+    }
     if(!range.includes(focusDay)) focusDay=range[0]||from;
     renderKpis(people);
+    renderBank(people);
+    renderNotes();
     renderChart(people,range);
     renderDay(people);
-    $("summary").textContent=date(from)+" a "+date(to)+" · "+plural(visible.length,"pessoa","pessoas");
-    grid($("calendar"),visible,matches,data.schedule,kind,false);
+    $("summary").textContent=date(from)+" a "+date(to)+" · "+plural(visible.length,"técnico","técnicos");
+    // Muitas linhas pesam no navegador. O resto aparece quando alguém pede.
+    const shown=showAll?visible:visible.slice(0,120);
+    $("show-all").hidden=shown.length===visible.length;
+    $("show-all").textContent="Mostrar todos os "+visible.length+" técnicos";
+    grid($("calendar"),shown,matches,data.schedule,kind,false);
   }
   function renderKpis(people) {
     const now=coverage(people,today);
     const saturday=span(today,end).find(d=>weekday(d)===6), sunday=span(today,end).find(d=>weekday(d)===0);
     const alerts=data.alerts.filter(a=>people.some(p=>p.id===a.id));
-    const extra=people.filter(p=>p.role==="tecnico" && !active(p)).length;
+    const extra=people.filter(p=>p.role==="tecnico" && !active(p)).length, none=now.total>0 && now.blank===now.total;
     const card=(label,value,note,cls="")=>`<article class="${cls}"><h3>${label}</h3><strong>${value}</strong><small>${note}</small></article>`;
     const day=(label,d)=>{
       const c=coverage(people,d);
+      if(c.total && c.blank===c.total) return card(label+", "+short(d),"—","Sem escala");
       return card(label+", "+short(d),c.field+(c.need!=null?`<i> de ${c.need}</i>`:""),c.need==null?"Em campo":c.short?"▼ Abaixo do pedido":"✓ Igual ao pedido",c.short?"bad":"");
     };
     $("kpis").innerHTML=card("Ativos no rodízio",now.total,extra?"+ "+plural(extra,"fora da conta","fora da conta"):"Todos contam")+
-      card("Em campo hoje",now.field,`${now.total?Math.round(now.field/now.total*100):0}% dos ativos`)+
-      card("De folga hoje",now.rest,now.away?plural(now.away,"ausente","ausentes")+" por outro motivo":"Ninguém ausente")+
+      card("Em campo hoje",none?"—":now.field,none?"Sem escala hoje":`${now.total?Math.round(now.field/now.total*100):0}% dos ativos`)+
+      card("De folga hoje",none?"—":now.rest,none?"Sem escala hoje":now.away?plural(now.away,"ausente","ausentes")+" por outro motivo":"Ninguém ausente")+
       day("Sábado",saturday)+day("Domingo",sunday)+
       card("Alertas de regra",alerts.length,alerts.length?"▼ Veja quem e quando":"✓ Nenhuma regra quebrada",alerts.length?"bad":"good");
     $("alerts").hidden=!alerts.length;
@@ -470,8 +505,11 @@
       return `<th scope="col" class="date ${marked?"holiday":day===0||day===6?"weekend":""}"
         title="${esc(title)}" aria-label="${esc(title)}">${days[day]}<b>${d.slice(-2)}</b><small>${months[Number(d.slice(5,7))-1]}</small></th>`;
     }).join("");
+    const heads=[["id","Matrícula"],["area","Área"],["sup","Supervisor"],["line","Fila"]];
+    const bank=!preview;
     const rows=people.map(p=>{
-      const info=[p.id,p.area,p.role==="tecnico"?user(p.parent)?.name||"—":"—",p.line].map(v=>`<td class="meta">${esc(v)}</td>`).join("");
+      const values=[p.badge??p.id,p.area,user(p.parent)?.name||"—",p.line];
+      const info=(bank?bankCells(p):"")+values.map((v,i)=>`<td class="meta m-${heads[i][0]}">${esc(v)}</td>`).join("");
       const cells=dates.map((d,i)=>{
         const code=schedule[p.id]?.[d];
         if(filter && code!==filter) return '<td class="excluded"></td>';
@@ -480,26 +518,26 @@
           `<button data-person="${esc(p.id)}" data-index="${i}" data-iso="${d}" aria-label="${esc(label)}"
           ${p.id===person.id && d===selected?'aria-current="date"':""}>${esc(code||"—")}</button>`}</td>`;
       }).join("");
-      return `<tr class="${p.id===person.id?"current":""}"><th scope="row" class="name">${esc(p.name)}<small>${alerts.has(p.id)?"⚠ "+esc(alerts.get(p.id)):p.role==="tecnico"&&!active(p)?caps(p.status):roles[p.role]}</small></th>${info}${cells}</tr>`;
+      return `<tr class="${p.id===person.id?"current":""}"><th scope="row" class="name">${esc(p.name)}<small>${alerts.has(p.id)?"⚠ "+esc(alerts.get(p.id)):p.role==="tecnico"&&!active(p)?esc(caps(p.status)):roles[p.role]}</small>${bank && bankOf(p)?.now?`<span class="due-tag">Tirar ${clock(bankOf(p).now)}</span>`:""}</th>${info}${cells}</tr>`;
     }).join("");
 
     const jumps=Array.from(monthStarts,([month,index])=>`<button data-jump="${index}" aria-pressed="${index===0}">${caps(months[Number(month.slice(5))-1])} ${month.slice(2,4)}</button>`).join("");
-    const meta=["Matrícula","Área","Supervisor","Fila"].map(v=>`<th scope="col" class="meta">${v}</th>`).join("");
-    const crew=people.filter(active);
+    const meta=(bank?`<th scope="col" class="meta m-bank">Banco de horas</th><th scope="col" class="meta m-next">Próximo mês<small>até ${lastDay(nextMonth).slice(0,5)}</small></th>`:"")+
+      heads.map(([k,v])=>`<th scope="col" class="meta m-${k}">${v}</th>`).join("");
+    const crew=(preview?people:filteredPeople()).filter(active);
     const totals=dates.map(d=>`<th>${crew.filter(p=>schedule[p.id]?.[d]==="T").length}</th>`).join("");
     container.innerHTML=`<div class="grid-nav">
       <div class="jumps"><button class="details">Dados</button>${jumps}</div>
       <div class="stepper"><button aria-label="Voltar na grade" data-step="-1">${icon("left")}</button><button aria-label="Avançar na grade" data-step="1">${icon("right")}</button></div>
       </div>
       <div class="scroller" tabindex="0" role="region" aria-label="${preview?"Prévia":"Escala publicada"}">
-      <table><thead><tr><th scope="col" class="name">Nome</th>${meta}${columns}</tr>
-      <tr class="sum"><th scope="row" class="name">Em campo</th>${'<th class="meta"></th>'.repeat(4)}${totals}</tr></thead><tbody>${rows}</tbody></table></div>
+      <table class="${bank?"with-bank":""}"><thead><tr><th scope="col" class="name">Nome</th>${meta}${columns}</tr>
+      <tr class="sum"><th scope="row" class="name">Em campo</th>${(bank?'<th class="meta m-bank"></th><th class="meta m-next"></th>':"")+heads.map(([k])=>`<th class="meta m-${k}"></th>`).join("")}${totals}</tr></thead><tbody>${rows}</tbody></table></div>
       <div class="legend">${Object.entries(labels).filter(([k])=>people.some(p=>dates.some(d=>schedule[p.id]?.[d]===k))).map(([k,v])=>`<span><b class="${k}">${k}</b>${v}</span>`).join("")}</div>`;
     const scroller=container.querySelector(".scroller");
     const dateHeads=Array.from(scroller.querySelectorAll("th.date"));
     const pinnedEdge=()=>{
-      const metadata=scroller.querySelector("thead .meta:nth-child(5)");
-      const pin=metadata && getComputedStyle(metadata).position==="sticky"?metadata:scroller.querySelector("th.name");
+      const pin=Array.from(scroller.querySelectorAll("thead tr:first-child .meta")).filter(el=>getComputedStyle(el).position==="sticky").at(-1)||scroller.querySelector("th.name");
       return pin.getBoundingClientRect().right;
     };
     const jump=index=>{ scroller.scrollLeft+=dateHeads[index].getBoundingClientRect().left-pinnedEdge(); };
@@ -586,7 +624,7 @@
 
   // ---- Banco de horas ----
   // O relatório fica só na memória desta aba e some ao recarregar ou trocar de perfil.
-  let report=null, drawn="", sorting={by:"balance",down:true};
+  let report=null, hoursState="", session=0, showAll=false, drawn="", sorting={by:"balance",down:true};
   const {clock}=Hours;
   const day = d => d.slice(8)+"/"+d.slice(5,7)+"/"+d.slice(0,4);
   const monthName = m => caps(Hours.MONTHS[Number(m.slice(5))-1]);
@@ -599,13 +637,69 @@
     $("title").textContent=next==="hours"?"Banco de horas":"Gestão da equipe";
     if(next==="hours") renderHours(); else renderTeam();
   }
-  async function openPdf(load, name) {
-    if($("drop").dataset.busy) return;
-    $("drop").dataset.busy="1";
+  // ---- Banco de horas dentro da gestão ----
+  const thisMonth=today.slice(0,7), nextMonth=add(thisMonth+"-28",7).slice(0,7);
+  const lastDay = m => day(Hours.lastDay(m));
+  // Só entram as horas com prazo no mês. O que já venceu no relatório não vira alerta.
+  function bankOf(p) {
+    const row=report?.byId.get(Hours.key(p.id));
+    if(!row) return null;
+    const parts=[...row.months,row.current], within=m=>report.columns.reduce((t,c,i)=>t+(c.until.slice(0,7)===m?Math.max(0,parts[i]):0),0);
+    return {balance:row.balance,now:within(thisMonth),next:within(nextMonth)};
+  }
+  function bankCells(p) {
+    const b=bankOf(p);
+    if(!b) return `<td class="meta m-bank none">${hoursState==="loading"?"…":"–"}</td><td class="meta m-next none">${hoursState==="loading"?"…":"–"}</td>`;
+    return `<td class="meta m-bank">${signed(b.balance)}${b.now?`<span class="due-now" title="${clock(b.now)} a tirar até ${lastDay(thisMonth)}">Tirar ${clock(b.now)}</span>`:""}</td>
+      <td class="meta m-next">${b.next?`<b>${clock(b.next)}</b>`:"–"}</td>`;
+  }
+  function renderBank(people) {
+    const rows=report?people.map(p=>bankOf(p)).filter(Boolean):[], filter=$("bank-filter").value;
+    $("bank-filter").parentElement.hidden=!report;
+    const old=report && (Number(thisMonth.slice(0,4))-Number(report.ref.slice(0,4)))*12+Number(thisMonth.slice(5))-Number(report.ref.slice(5));
+    $("bank-note").textContent=report?`Relatório de ${monthName(report.ref).toLowerCase()} de ${report.ref.slice(0,4)}${old>1?", "+old+" meses atrás. Anexe um mais novo.":""}`:
+      hoursState==="loading"?"Lendo o último PDF…":hoursState||"Anexe o PDF da folha para ver quem precisa tirar horas.";
+    $("bank-open").textContent=report?"Ver detalhes":"Anexar PDF";
+    $("bank-cards").hidden=!report;
+    if(!report) return;
+    const total=(k,list=rows)=>list.reduce((t,b)=>t+b[k],0), many=list=>plural(list.length,"técnico","técnicos");
+    const now=rows.filter(b=>b.now), next=rows.filter(b=>b.next), credit=rows.filter(b=>b.balance>0), debit=rows.filter(b=>b.balance<0);
+    const card=(id,label,value,note,cls="")=>`<button type="button" data-owed="${id}" class="${cls}" aria-pressed="${filter===id}"><h3>${label}</h3><strong>${value}</strong><small>${note}</small></button>`;
+    $("bank-cards").innerHTML=card("now","Tirar até "+lastDay(thisMonth).slice(0,5),clock(total("now",now)),now.length?many(now):"Ninguém com prazo neste mês",now.length?"urgent":"")+
+      card("next","Próximo mês, até "+lastDay(nextMonth).slice(0,5),clock(total("next",next)),next.length?many(next):"Ninguém com prazo no próximo mês")+
+      card("credit","Horas a folgar",clock(total("balance",credit)),many(credit)+" com saldo positivo")+
+      card("debit","Horas devidas",clock(total("balance",debit)),many(debit)+" com saldo negativo");
+  }
+  function renderNotes() {
+    const notes=data.notes||[];
+    $("roster-notes").hidden=!notes.length;
+    $("roster-notes").innerHTML=notes.length?`<summary>${plural(notes.length,"ponto","pontos")} para conferir no cadastro</summary><ul>${notes.map(n=>"<li>"+esc(n)+"</li>").join("")}</ul>`:"";
+    $("unplanned").hidden=!data.empty;
+  }
+  // Abre sozinho o último PDF guardado, na primeira vez que a gestão aparece.
+  async function loadHours() {
+    if(hoursState || report || !source.latestHours) return;
+    const mine=session;
+    hoursState="loading";
+    try {
+      const file=await source.latestHours();
+      if(mine!==session) return;
+      hoursState="";
+      if(file) await openPdf(async()=>file.bytes,file.name,true);
+      hoursState="Anexe o PDF da folha para ver quem precisa tirar horas.";
+    } catch(error) { if(mine===session) hoursState=error.message; }
+    if(mine===session && !report && mode==="team" && document.body.dataset.section==="roster") renderTeam();
+  }
+  async function openPdf(load, name, stored=false) {
+    if($("drop").dataset.busy===String(session)) return;
+    const mine=session;
+    $("drop").dataset.busy=String(mine);
     hoursMessage("Lendo "+name+"…");
     try {
       const bytes=await load();
-      const result=await Hours.read(bytes,data.people.map(p=>p.id));
+      // O leitor consome os bytes, então guarda uma cópia para salvar depois.
+      const result=await Hours.read(bytes.slice(),data.people.map(p=>p.id));
+      if(mine!==session) return;
       const team=new Map(data.people.map(p=>[Hours.key(p.id),p]));
       for(const row of result.rows) {
         row.person=team.get(row.id)||null;
@@ -615,13 +709,16 @@
       }
       const read=new Set(result.rows.map(r=>r.id));
       result.missing=data.people.filter(p=>p.role==="tecnico" && !read.has(Hours.key(p.id)));
-      report={...result,name};
+      report={...result,name,stored,bytes,byId:new Map(result.rows.map(r=>[r.id,r]))};
       sorting={by:"balance",down:true};
       hoursMessage("");
       $("hours-filters").reset();
-      renderHours();
-    } catch(error) { hoursMessage(error.message,true); }
-    finally { delete $("drop").dataset.busy; }
+      if(mode==="team") section(document.body.dataset.section);
+    } catch(error) {
+      if(mine!==session) return;
+      if(stored) throw error;
+      hoursMessage(error.message,true);
+    } finally { if($("drop").dataset.busy===String(mine)) delete $("drop").dataset.busy; }
   }
   function hoursMessage(text, bad=false) {
     $("hours-status").textContent=text;
@@ -638,9 +735,10 @@
     $("sample").hidden=!source.samplePdf || Boolean(report);
     $("pick").textContent=report?"Trocar PDF":"Escolher PDF";
     $("forget").hidden=!report;
+    $("store").hidden=!report || report.stored || !source.saveHours;
     $("drop-title").textContent=report?report.name:"Arraste o PDF do banco de horas para cá";
     $("drop-note").textContent=report?`Relatório de ${monthName(report.ref).toLowerCase()} de ${report.ref.slice(0,4)} · ${plural(report.rows.length,"técnico lido","técnicos lidos")}`:
-      "O arquivo é lido neste navegador. Nada é enviado nem salvo: ao recarregar a página, ele some.";
+      source.saveHours?"O arquivo é lido neste navegador. Ele só vai para o SharePoint quando você escolher salvar.":"O arquivo é lido neste navegador. Nada é enviado nem salvo: ao recarregar a página, ele some.";
     if(!report) return;
     const areas=[...new Set(report.rows.filter(r=>r.person).map(r=>r.person.area))].sort();
     const keep=$("h-area").value;
@@ -716,6 +814,25 @@
   $("file").onchange=event=>{ chooseFile(event.target.files[0]); event.target.value=""; };
   $("sample").onclick=()=>openPdf(async()=>source.samplePdf(),"exemplo-banco-de-horas.pdf");
   $("forget").onclick=()=>{ report=null; hoursMessage(""); renderHours(); $("pick").focus(); };
+  $("store").onclick=async()=>{
+    const mine=report;
+    $("store").disabled=true;
+    hoursMessage("Salvando no SharePoint…");
+    try { await source.saveHours(mine.ref,mine.bytes); mine.stored=true; hoursMessage("PDF salvo. Os gestores verão este relatório ao abrir o portal."); }
+    catch(error) { hoursMessage(error.message,true); }
+    $("store").disabled=false;
+    if(report===mine) renderHours();
+  };
+  $("bank-open").onclick=()=>{ section("hours"); $("title").focus(); window.scrollTo(0,0); };
+  $("bank-cards").onclick=event=>{
+    const id=event.target.closest("button")?.dataset.owed;
+    if(!id) return;
+    $("bank-filter").value=$("bank-filter").value===id?"":id;
+    showAll=false;
+    renderTeam();
+    $("bank-cards").querySelector(`[data-owed="${id}"]`).focus({preventScroll:true});
+  };
+  $("show-all").onclick=()=>{ showAll=true; renderTeam(); $("calendar").querySelector(".scroller").focus({preventScroll:true}); };
   $("drop").ondragover=event=>{ event.preventDefault(); $("drop").classList.add("over"); };
   $("drop").ondragleave=event=>{ if(!$("drop").contains(event.relatedTarget)) $("drop").classList.remove("over"); };
   $("drop").ondrop=event=>{ event.preventDefault(); $("drop").classList.remove("over"); chooseFile(event.dataTransfer.files[0]); };
@@ -757,10 +874,11 @@
     <section class="areas">
       <h2>${icon("team")}Quantos em campo no fim de semana</h2>
       ${Array.from(areaTeams(),([area,team])=>{
-        const n=team.length, last=data.targets.filter(t=>t.area===area).at(-1)||{};
+        const n=team.length, last=data.targets.filter(t=>t.area===area).at(-1)||data.defaults?.[area]||{};
+        const sunday=Math.min(last.sunday??Math.floor(n/3),Math.floor(n/2)), saturday=Math.min(n,Math.max(sunday,last.saturday??Math.floor(n/2)));
         const slider=(kind,label,value)=>`<label class="slider ${kind}">${label}<input type="range" min="0" max="${n}" value="${value}" data-kind="${kind}"><output>${value}</output></label>`;
         return `<fieldset class="area" data-area="${esc(area)}"><legend><label><input type="checkbox" name="area" checked>${esc(area)}</label><small>${n} ativos</small></legend>
-          <div class="sliders">${slider("saturday","Sábado",last.saturday??Math.floor(n/2))}${slider("sunday","Domingo",last.sunday??Math.floor(n/3))}</div>
+          <div class="sliders">${slider("saturday","Sábado",saturday)}${slider("sunday","Domingo",sunday)}</div>
           <div class="mini" aria-hidden="true">${"<i></i>".repeat(7)}</div><p class="advice" role="status"></p></fieldset>`;
       }).join("")}
     </section>
@@ -813,7 +931,7 @@
       '<p class="ok">✓ Todas as regras foram conferidas, pessoa por pessoa.</p>'}
       ${warnings.length?`<details class="warning"><summary>${plural(warnings.length,"aviso","avisos")} para conferir, sem impedir a publicação</summary>${list(warnings)}</details>`:""}
       <div id="preview-grid" class="panel"></div>
-      ${conflicts.length?"":'<div class="plan-action"><span>A publicação substitui a escala destas áreas a partir de '+date(request.start)+(source.demo?", só neste navegador":"")+'.</span><button id="publish" class="primary">Publicar escala</button></div>'}`;
+      ${conflicts.length?"":'<div class="plan-action"><span>A publicação substitui a escala destas áreas a partir de '+date(request.start)+(source.demo?", só neste navegador":", para todos os gestores")+'.</span><button id="publish" class="primary">Publicar escala</button></div>'}`;
     grid($("preview-grid"),people,span(request.start,request.end),result.schedule,"",true);
     reviewed=conflicts.length?null:request;
     if($("publish")) $("publish").onclick=publish;
@@ -855,7 +973,11 @@
       data=await source.state(first,end,today);
       me=user(data.me);
       person=user(person.id) || me;
+      const kept=["coordinator","supervisor"].map(id=>$(id).value);
       setupFilters();
+      $("coordinator").value=kept[0];
+      setupSupervisors();
+      $("supervisor").value=kept[1];
       focusDay=request.start;
       lock(false);
       document.body.dataset.section="roster";
@@ -897,7 +1019,11 @@
     visible?.querySelector(".scroller")?.onscroll?.();
   });
   $("filters").onsubmit=event=>event.preventDefault();
-  $("filters").oninput=renderTeam;
+  $("filters").oninput=event=>{
+    showAll=false;
+    if(event.target===$("coordinator")) setupSupervisors();
+    renderTeam();
+  };
   $("more").onclick=()=>$("more").setAttribute("aria-expanded",String($("filters").classList.toggle("all")));
   $("clear").onclick=()=>{resetFilters();renderTeam();};
   $("planner").onsubmit=preview;

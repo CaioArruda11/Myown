@@ -2,7 +2,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const mode = process.argv[2];
-if (!["demo","corporate"].includes(mode)) throw Error("Use demo ou corporate.");
+if (!["demo","corporate","sharepoint"].includes(mode)) throw Error("Use demo, corporate ou sharepoint.");
 const source = path.join(__dirname, "web");
 const output = path.join(__dirname, "dist", mode);
 fs.mkdirSync(output,{recursive:true});
@@ -30,6 +30,19 @@ if (mode === "demo") {
   for (const file of ["engine.js","hours.js","demo.js","app.js"]) {
     html = html.replace('<script src="'+file+'"></script>',()=>"<script>\n"+read(file)+"\n</script>");
   }
+} else if (mode === "sharepoint") {
+  // O SharePoint bloqueia script embutido. Tudo sai em arquivos .js da própria biblioteca.
+  save("portal.js",["engine.js","hours.js","sharepoint.js","app.js"].map(read).join("\n"));
+  save("configuracao.exemplo.js",read("configuracao.exemplo.js"));
+  const version = require("node:crypto").createHash("sha256").update(read("app.js")+read("sharepoint.js")+read("hours.js")+read("engine.js")).digest("hex").slice(0,8);
+  html = html.replace(/<script src="[^"]+"><\/script>\s*/g,"").replace(/<a class="skip".*?<\/a>\s*/,"").replace('<a class="brand" href="./"','<a class="brand"')
+    .replace('<meta charset="utf-8">','<meta charset="utf-8">\n<base href="%PASTA%">')
+    .replace('<link rel="stylesheet" href="fonts.css">',()=>"<style>"+read("fonts.css")+"</style>")
+    .replace('<link rel="stylesheet" href="style.css">',()=>"<style>"+read("style.css")+"</style>")
+    .replace("</body>",`<script src="configuracao.js"></script><script src="portal.js?v=${version}"></script>\n</body>`);
+  save("iniciar.js",read("iniciar.js").replace('/*PAGINA*/""',()=>JSON.stringify(html)));
+  console.log("Pronto:", mode);
+  return;
 } else {
   const bundle = (file,opts) => esbuild.buildSync({
     bundle:true,platform:"browser",format:"iife",minify:true,

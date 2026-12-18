@@ -83,7 +83,23 @@ async function journey(browser, width) {
 
   // Gestão
   await $('[data-view="team"]').click();
-  assert.equal(await $("#calendar tbody tr").count(),43);
+  assert.equal(await $("#calendar tbody tr").count(),39);
+  assert.deepEqual(await $("#calendar tbody .name small").evaluateAll(els=>[...new Set(els.map(e=>e.textContent))].sort()),["Afastado","Duplado","Técnico"]);
+  assert.equal(await $("#coordinator").inputValue(),"C01");
+  // Banco de horas na própria gestão
+  await $("#bank-cards").waitFor();
+  const minutes=t=>{const [h,m]=t.replace("−","").split(":").map(Number);return (t.includes("−")?-1:1)*(h*60+m);};
+  const pills=await $("#calendar .due-now").allInnerTexts();
+  assert.ok(pills.length>0);
+  assert.equal(minutes(await $('[data-owed="now"] strong').innerText()),pills.reduce((t,x)=>t+minutes(x.replace("Tirar ","")),0));
+  assert.equal(minutes(await $('[data-owed="next"] strong').innerText()),(await $("#calendar .m-next b").allInnerTexts()).reduce((t,x)=>t+minutes(x),0));
+  assert.equal(await $("#calendar .due-now").first().evaluate(el=>el.getAnimations().length>0),width===1440);
+  await $('[data-owed="now"]').click();
+  assert.equal(await $("#calendar tbody tr").count(),pills.length);
+  const owed=(await $("#calendar .due-now").allInnerTexts()).map(x=>minutes(x.replace("Tirar ","")));
+  assert.deepEqual(owed,[...owed].sort((a,b)=>b-a));
+  await $('[data-owed="now"]').click();
+  assert.equal(await $("#calendar tbody tr").count(),39);
   assert.equal(await $("#kpis article").count(),6);
   assert.match(await $("#kpis article").last().innerText(),/\b0\b/);
   assert.equal(await $("#alerts").isVisible(),false);
@@ -99,17 +115,19 @@ async function journey(browser, width) {
   if(width>390) {
     await $("#calendar tbody tr").nth(5).locator("button").nth(3).hover();
     assert.equal(await $("#calendar tbody tr.is-row").count(),1);
-    assert.equal(await $("#calendar tbody .is-col").count(),43);
+    assert.equal(await $("#calendar tbody .is-col").count(),39);
   }
-  await $("#calendar tbody tr").nth(4).locator("button").first().focus();
+  await $("#calendar tbody tr").first().locator("button").first().focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowDown");
   assert.equal(await $("#calendar .is-row .is-col :focus").getAttribute("data-person"),"90002");
   if(await $("#more").isVisible()) await $("#more").click();
   await $("#area").selectOption("Norte");
-  assert.equal(await $("#calendar tbody tr").count(),14);
+  assert.equal(await $("#calendar tbody tr").count(),13);
   assert.match(await $("#kpis article").first().innerText(),/12/);
   await $("#search").fill("nuno");
+  assert.equal(await $("#calendar tbody tr").count(),0,"supervisor não aparece na grade");
+  await $("#search").fill("90017");
   assert.equal(await $("#calendar tbody tr").count(),1);
   await $("#search").fill("");
   await $("#weekday").selectOption("6");
@@ -119,15 +137,20 @@ async function journey(browser, width) {
   await $("#from").fill("2020-01-01");
   assert.match(await $("#calendar").innerText(),/Escolha um período/);
   await $("#clear").click();
-  await $("#calendar tbody tr").nth(6).locator("button").nth(2).click();
+  await $("#calendar tbody tr").nth(2).locator("button").nth(2).click();
   assert.equal(await $("#subject").inputValue(),"90003");
 
   // Banco de horas: lê o PDF de exemplo e cruza pela matrícula sem zeros
   await $('[data-view="team"]').click();
   await $('[data-section="hours"]').click();
+  await $("#hours-result").waitFor();
+  await $("#forget").click();
   assert.equal(await $("#hours-result").isVisible(),false);
   await fit();
   await shot("horas-vazio");
+  await $('[data-section="roster"]').click();
+  assert.equal(await $("#bank-cards").isVisible(),false);
+  await $("#bank-open").click();
   await $("#file").setInputFiles({name:"nota.pdf",mimeType:"application/pdf",buffer:Buffer.from("texto")});
   await $("#hours-status.bad").waitFor();
   assert.match(await $("#hours-status").innerText(),/não é um PDF/);
@@ -167,10 +190,23 @@ async function journey(browser, width) {
   await $("#profile").selectOption("C02");
   await $('[data-view="team"]').click();
   await $('[data-section="hours"]').click();
-  assert.equal(await $("#hours-result").isVisible(),false,"o relatório passou de um perfil para outro");
+  await $("#hours-result").waitFor();
+  assert.equal(await $("#hours-table tbody tr").count(),12,"o relatório passou de um perfil para outro");
   await $('[data-section="roster"]').click();
   await $('[data-view="week"]').click();
   assert.equal(await $("#subject option").count(),14);
+  // Gestor vê todos e escolhe o coordenador
+  await $("#profile").selectOption("G01");
+  await $("#calendar table").waitFor();
+  assert.equal(await $("#calendar tbody tr").count(),51);
+  await $("#coordinator").selectOption("C02");
+  assert.equal(await $("#calendar tbody tr").count(),12);
+  assert.equal(await $("#supervisor option").count(),2);
+  await $("#coordinator").selectOption("C01");
+  assert.equal(await $("#calendar tbody tr").count(),39);
+  await $("#bank-cards").waitFor();
+  await fit();
+  await shot("gestor");
   await $("#profile").selectOption("S01");
   assert.equal(await $("#subject option").count(),16);
 

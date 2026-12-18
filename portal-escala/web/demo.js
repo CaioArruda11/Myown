@@ -21,8 +21,11 @@ window.PortalSource = (() => {
   const defaults = {holiday:"sunday",compensate:true,targets:{Centro:{sunday:5,saturday:8},Norte:{sunday:4,saturday:6},
     Leste:{sunday:3,saturday:5},Sul:{sunday:4,saturday:7}}};
   const add = (iso,n) => new Date(Date.parse(iso)+86400000*n).toISOString().slice(0,10);
+  // Vê todas as equipes e não tem escala própria.
+  const viewer = {id:"G01",name:"Vera Nunes",role:"gerente",parent:null,area:"—",status:"ativo",line:0};
   let active = "C01", full, period;
   function scope() {
+    if (active === viewer.id) return [viewer,...roster];
     const me = roster.find(p => p.id === active);
     const reports = roster.filter(p => p.parent === active);
     return [me,...reports,...roster.filter(p => reports.some(r => r.id === p.parent))];
@@ -52,6 +55,7 @@ window.PortalSource = (() => {
     period = {start,end,today};
     const db = read(), people = scope(), metrics = {}, schedule = {};
     build(db);
+    full[viewer.id] = {};
     const areas = new Set(people.map(p => p.area));
     for (const p of people) {
       const birthday = ["90001","C01","S01"].includes(p.id) ? add(today,14).slice(5) : null;
@@ -130,8 +134,9 @@ window.PortalSource = (() => {
   }
   return {
     demo:true, state, publish, samplePdf,
+    latestHours: async () => ({name:"exemplo-banco-de-horas.pdf",bytes:samplePdf()}),
     preview: async request => calculate(request).result,
-    profiles: ["C01","S01","90001","S02","C02","90040"].map(id=>roster.find(p=>p.id===id)),
+    profiles: [viewer,...["C01","S01","90001","S02","C02","90040"].map(id=>roster.find(p=>p.id===id))],
     switchProfile(id) { active = id; },
     reset() { localStorage.removeItem(key); }
   };

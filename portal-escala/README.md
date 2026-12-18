@@ -49,8 +49,10 @@ python -m pytest -q tests
 npm ci
 npm run demo
 npm run corporativo
+npm run sharepoint
 npm install --no-save --package-lock=false playwright
 node tests/browser.cjs
+node tests/sharepoint.cjs
 ```
 
 Os testes de navegador usam Chrome instalado. Os testes Python usam armazenamento em memória, tokens de teste assinados, um arquivo XLSX gerado em memória e transporte Graph simulado. Cobrem hierarquia, entradas adulteradas, concorrência, calendário e paridade entre Python e JavaScript. O mecanismo de autenticação de teste é injetado em uma instância ASGI isolada.
@@ -71,7 +73,21 @@ As duas operações POST recebem `start`, `end`, `ids` (lista), `version` da lei
 
 O código fica em `portal-escala/` na branch padrão. A demonstração é servida em https://escala5x2.github.io/, pelo repositório `Escala5x2/escala5x2.github.io`, que recebe só os dois arquivos de `dist/demo`. A branch `portal-escala-pages` encaminha o endereço antigo para o novo. A publicação é manual e independente da branch de desenvolvimento. O pacote corporativo requer sua própria origem HTTPS e a API hospedada pela organização.
 
+## SharePoint
+
+`node build.cjs sharepoint` gera em `dist/sharepoint` a versão que roda dentro de uma página do SharePoint, com a sessão de quem a abre, sem servidor e sem registro no Entra.
+
+1. Copie `configuracao.exemplo.js` como `configuracao.js` e preencha os caminhos. O arquivo real não pode entrar neste repositório.
+2. Envie `iniciar.js`, `portal.js`, `leitor-pdf.js` e `configuracao.js` para uma pasta de Ativos do Site.
+3. No web part de script, use um `<div id="portal5x2" data-pasta="/sites/SITE/SiteAssets/PASTA/"></div>` e um `<script src>` apontando para `iniciar.js`.
+
+O portal lê a planilha e mostra só técnicos, filtrados por coordenador e supervisor. Cada publicação cria um novo `escala-NNNNNNNNNN.json`, sem sobrescrever o anterior. O PDF do banco de horas só é salvo quando o gestor pede, e o mais recente abre sozinho. Quem controla o acesso são as permissões desses arquivos: esta versão é para gestores, porque quem a usa precisa ler a planilha inteira. STATUS vazio conta como ativo.
+
+`node tests/sharepoint.cjs` simula o SharePoint, incluindo o bloqueio de script embutido.
+
 ## Banco de horas
+
+A Gestão mostra o saldo, o alerta de horas a tirar no mês e as horas do próximo mês, com cartões que filtram a grade.
 
 Em **Gestão > Banco de horas**, o gestor abre o PDF da folha. A leitura acontece no navegador, com o PDF.js: o arquivo não é enviado nem gravado.
 

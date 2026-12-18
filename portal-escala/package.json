@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "demo": "node build.cjs demo",
-    "corporativo": "node build.cjs corporate"
+    "corporativo": "node build.cjs corporate",
+    "sharepoint": "node build.cjs sharepoint"
   },
   "dependencies": {
     "@azure/msal-browser": "5.31.2",

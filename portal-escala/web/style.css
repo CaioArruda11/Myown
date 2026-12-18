@@ -168,7 +168,7 @@ h3 .ico{width:16px;height:16px;color:var(--work)}
 .TR,.TD{background:#d5e2ff;color:#143a9f}
 
 /* Gestão */
-#filters{display:grid;grid-template-columns:1.5fr repeat(6,1fr) auto;gap:10px;align-items:end;background:var(--paper);border-radius:16px;padding:14px 16px 16px;margin-bottom:6px}
+#filters{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;align-items:end;background:var(--paper);border-radius:16px;padding:14px 16px 16px;margin-bottom:6px}
 #filters .outline{min-height:42px}
 #more{display:none}
 #quick>span{position:relative;display:block}
@@ -223,6 +223,28 @@ h3 .ico{width:16px;height:16px;color:var(--work)}
 .meter i{position:absolute;inset:0 auto 0 0;background:var(--c);border-radius:5px}
 .meter u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--ink);translate:-50%;border-radius:2px}
 #alerts,.conflict{background:#fff0e6;color:#7d2f0e;border-radius:12px;padding:14px 18px;margin-top:6px;max-height:210px;overflow:auto}
+
+/* Resumo do banco de horas na gestão */
+#bank{background:var(--paper);border-radius:16px;padding:16px 18px 18px;margin-top:6px}
+#bank header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
+#bank h2{font-size:18px;display:flex;align-items:center;gap:9px}
+#bank h2 .ico{color:var(--work);width:20px;height:20px}
+#bank-note{color:var(--muted);font-size:13px;margin-right:auto}
+#bank-open{border-radius:99px;padding-inline:16px}
+#bank-cards{display:grid;grid-template-columns:1.25fr 1.25fr 1fr 1fr;gap:6px;margin-top:12px}
+#bank-cards button{display:block;text-align:left;background:#eef3ff;border-radius:12px;padding:13px 16px;color:var(--ink)}
+#bank-cards h3{font-size:13px}
+#bank-cards strong{display:block;font-size:30px;line-height:1.1;font-weight:800;letter-spacing:-.05em;margin:4px 0 2px}
+#bank-cards small{font-size:12.5px}
+#bank-cards button:hover{background:#dfe8ff}
+#bank-cards [aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--work)}
+#bank-cards .urgent{background:var(--red);color:#fff}
+#bank-cards .urgent:hover{background:#9c1f2c}
+#bank-cards .urgent :is(h3,small){color:#fff}
+#bank-cards .urgent[aria-pressed=true]{box-shadow:inset 0 0 0 3px #ffc532}
+#roster-notes,#unplanned{margin-top:6px}
+#show-all{margin:8px auto 0;border-radius:99px;padding-inline:20px}
+#show-all:not([hidden]){display:flex}
 
 /* Banco de horas */
 #sections{display:inline-flex;gap:4px;background:#e3eaf9;border-radius:99px;padding:4px;margin-bottom:10px}
@@ -293,6 +315,15 @@ table{width:max-content;min-width:100%;border-spacing:0;text-align:center;white-
 th,td{padding:0;border-right:1px solid #dde4ee;border-bottom:1px solid #dde4ee}
 th.name,.meta{text-align:left;padding:4px 12px}
 th.name{position:sticky;left:0;z-index:1}
+.m-bank{width:108px;min-width:108px;max-width:108px}
+.m-next{width:76px;min-width:76px;max-width:76px}
+td.m-bank,td.m-next{text-align:right;font-weight:720;background:#eef3ff}
+.with-bank tbody .m-bank,.with-bank tbody .m-next{background:#eef3ff}
+.with-bank tbody .none{color:#62708c;font-weight:500}
+th.m-next small{display:block;font-size:10.5px;color:#d5e0fa}
+.due-tag{display:none}
+.due-now,.due-tag{width:max-content;background:var(--red);color:#fff;font-size:11.5px;font-weight:720;line-height:1;padding:4px 7px;border-radius:99px}
+.due-now{display:block;width:max-content;margin:2px 0 0 auto}
 tbody th.name{background:#f6f8fe;color:var(--ink);font-weight:690;white-space:normal;max-width:153px;overflow-wrap:anywhere}
 tbody th.name small{font-size:11px}
 tbody tr.current th.name{background:var(--pale);box-shadow:inset 3px 0 var(--work)}
@@ -373,12 +404,17 @@ footer.frame{display:flex;align-items:center;justify-content:space-between;flex-
 @media(min-width:1100px){
   .name,tbody th.name{min-width:154px;max-width:154px}
   .meta{position:sticky;z-index:1;white-space:normal;overflow-wrap:anywhere}
-  .meta:nth-child(2){left:154px;width:86px;min-width:86px;max-width:86px}
-  .meta:nth-child(3){left:240px;width:98px;min-width:98px;max-width:98px}
-  .meta:nth-child(4){left:338px;width:108px;min-width:108px;max-width:108px}
-  .meta:nth-child(5){left:446px;width:52px;min-width:52px;max-width:52px;text-align:center;padding-inline:4px}
+  .m-bank{left:154px}.m-next{left:262px}
+  .with-bank{--shift:184px}
+  .m-id{left:calc(154px + var(--shift,0px));width:82px;min-width:82px;max-width:82px}
+  .m-area{left:calc(236px + var(--shift,0px));width:78px;min-width:78px;max-width:78px}
+  .m-sup{left:calc(314px + var(--shift,0px));width:98px;min-width:98px;max-width:98px}
+  .m-line{left:calc(412px + var(--shift,0px));width:44px;min-width:44px;max-width:44px;text-align:center;padding-inline:3px}
   tbody .meta{background:var(--paper)}
   .details{display:none}
+}
+@media(max-width:1099px){
+  .due-tag{display:block;margin:3px 0 2px}
 }
 @media(max-width:1250px){
   #metrics{grid-template-columns:1fr}
@@ -451,6 +487,8 @@ footer.frame{display:flex;align-items:center;justify-content:space-between;flex-
   .due-col p{order:-1}.due-col>div{align-items:flex-start;border:0!important}
   .due-col i{display:none}.due-col b{font-size:15px}.due-col .down b{color:#a5400a}
   #hours-table tbody th.name{min-width:118px;max-width:124px}
+  #bank-cards{grid-template-columns:1fr 1fr}#bank-cards button{padding:11px 12px}#bank-cards strong{font-size:25px}
+  #bank-open{order:0}#bank-note{order:1;width:100%}#bank h2{margin-right:auto}
   .stepper{display:none}
   tbody th.name{min-width:104px;max-width:110px;font-size:12px}
   th.name,.meta{padding-inline:7px}
@@ -483,6 +521,9 @@ footer.frame{display:flex;align-items:center;justify-content:space-between;flex-
   @keyframes pop{from{transform:scaleY(.1);opacity:0}to{transform:none;opacity:1}}
   .col i{transform-origin:bottom;animation:grow .5s calc(var(--i)*5ms) cubic-bezier(.2,.8,.2,1) both}
   @keyframes grow{from{transform:scaleY(0)}to{transform:none}}
+  .due-now,.due-tag{animation:blink 1s steps(2,jump-none) infinite alternate}
+  @keyframes blink{to{background:#ffe1e4;color:#8f1220}}
+  .m-bank:hover .due-now{animation-play-state:paused}
   .slat{animation:slide .7s calc(var(--i)*70ms) cubic-bezier(.2,.8,.2,1) both}
   @keyframes slide{from{transform:translateX(-100px)}to{transform:none}}
   .dawn{animation:dawn .9s .45s cubic-bezier(.2,.8,.3,1) both}

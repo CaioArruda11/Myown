@@ -60,7 +60,7 @@
         <div id="drop">
           <span class="sheet" aria-hidden="true"></span>
           <div><h2 id="drop-title"></h2><p id="drop-note"></p><p id="hours-status" role="status"></p></div>
-          <div class="drop-actions"><button id="sample" class="outline">Ver com PDF de exemplo</button><button id="forget" class="outline">Remover</button><button id="pick" class="primary"></button></div>
+          <div class="drop-actions"><button id="sample" class="outline">Ver com PDF de exemplo</button><button id="forget" class="outline">Remover</button><button id="store" class="outline">Salvar no SharePoint</button><button id="pick" class="primary"></button></div>
           <input type="file" id="file" accept="application/pdf,.pdf" hidden>
         </div>
         <div id="hours-result" hidden>
@@ -80,8 +80,10 @@
       <form id="filters">
         <label id="quick">Técnico<span><span data-icon="search"></span><input type="search" id="search" placeholder="Nome ou matrícula"></span></label>
         <button type="button" id="more" class="outline" aria-expanded="false"><span data-icon="filter"></span>Mais filtros</button>
-        <label>Área<select id="area"></select></label>
+        <label>Coordenador<select id="coordinator"></select></label>
         <label>Supervisor<select id="supervisor"></select></label>
+        <label>Área<select id="area"></select></label>
+        <label>Banco de horas<select id="bank-filter"><option value="">Todos</option><option value="now">Tirar neste mês</option><option value="next">Tirar no próximo mês</option><option value="credit">Saldo positivo</option><option value="debit">Saldo negativo</option></select></label>
         <label>De<input type="date" id="from" required></label>
         <label>Até<input type="date" id="to" required></label>
         <label>Dia da semana<select id="weekday"></select></label>
@@ -89,13 +91,20 @@
         <button type="button" id="clear" class="outline">Limpar</button>
       </form>
       <div id="kpis" class="kpis"></div>
+      <section id="bank" aria-label="Resumo do banco de horas">
+        <header><h2><span data-icon="clock"></span>Banco de horas</h2><p id="bank-note" role="status"></p><button type="button" id="bank-open" class="outline"></button></header>
+        <div id="bank-cards" role="group" aria-label="Filtrar a escala pelo banco de horas"></div>
+      </section>
       <div id="alerts" hidden></div>
+      <details id="roster-notes" class="warning" hidden></details>
       <div id="cover">
         <div id="chart"></div>
         <div id="day-areas" aria-live="polite"></div>
       </div>
       <div class="section-title"><h2>Escala publicada</h2><p id="summary"></p></div>
+      <p id="unplanned" class="warning" hidden>Ainda não há escala publicada no portal. Use <b>Gerar escala</b> para criar a primeira.</p>
       <div id="calendar" class="panel"></div>
+      <button type="button" id="show-all" class="outline" hidden></button>
       </div>
     </section>
     <section id="plan" hidden aria-label="Gerador de escala">
