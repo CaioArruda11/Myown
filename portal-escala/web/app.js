@@ -175,6 +175,8 @@
       selected=focusDay=today;
       reviewed=null;
       dimmed="";
+      report=null;
+      document.body.dataset.section="roster";
       renderIdentity();
       $("subject").innerHTML=data.people.map(p=>option(p.id,p.id===me.id?p.name+" (eu)":p.name)).join("");
       $("tabs").hidden=me.role==="tecnico";
@@ -199,7 +201,7 @@
     $("subject").value=person.id;
     $("title").textContent=next==="plan"?"Gerar escala":next==="team"?"Gestão da equipe":person.id===me.id?"Minha semana":"Semana de "+person.name;
     if (next==="plan") renderPlanner();
-    else if (next==="team") renderTeam();
+    else if (next==="team") section(document.body.dataset.section||"roster");
     else { $("panes").innerHTML=""; renderWeek(); renderMetrics(); renderMonths(); }
   }
 
@@ -582,6 +584,155 @@
     highlight();
   }
 
+  // ---- Banco de horas ----
+  // O relatório fica só na memória desta aba e some ao recarregar ou trocar de perfil.
+  let report=null, drawn="", sorting={by:"balance",down:true};
+  const {clock}=Hours;
+  const day = d => d.slice(8)+"/"+d.slice(5,7)+"/"+d.slice(0,4);
+  const monthName = m => caps(Hours.MONTHS[Number(m.slice(5))-1]);
+  const signed = n => `<span class="${n<0?"debit":""}">${n?clock(n):"–"}</span>`;
+  function section(next) {
+    document.body.dataset.section=next;
+    for(const button of all("#sections button")) button.setAttribute("aria-pressed",String(button.dataset.section===next));
+    $("roster").hidden=next!=="roster";
+    $("hours").hidden=next!=="hours";
+    $("title").textContent=next==="hours"?"Banco de horas":"Gestão da equipe";
+    if(next==="hours") renderHours(); else renderTeam();
+  }
+  async function openPdf(load, name) {
+    if($("drop").dataset.busy) return;
+    $("drop").dataset.busy="1";
+    hoursMessage("Lendo "+name+"…");
+    try {
+      const bytes=await load();
+      const result=await Hours.read(bytes,data.people.map(p=>p.id));
+      const team=new Map(data.people.map(p=>[Hours.key(p.id),p]));
+      for(const row of result.rows) {
+        row.person=team.get(row.id)||null;
+        if(row.person && row.name && squash(row.name).split(" ")[0]!==squash(row.person.name).split(" ")[0]) {
+          result.notes.push("Matrícula "+row.id+": no PDF é "+row.name+" e no cadastro é "+row.person.name+".");
+        }
+      }
+      const read=new Set(result.rows.map(r=>r.id));
+      result.missing=data.people.filter(p=>p.role==="tecnico" && !read.has(Hours.key(p.id)));
+      report={...result,name};
+      sorting={by:"balance",down:true};
+      hoursMessage("");
+      $("hours-filters").reset();
+      renderHours();
+    } catch(error) { hoursMessage(error.message,true); }
+    finally { delete $("drop").dataset.busy; }
+  }
+  function hoursMessage(text, bad=false) {
+    $("hours-status").textContent=text;
+    $("hours-status").classList.toggle("bad",bad);
+  }
+  function chooseFile(file) {
+    if(!file) return;
+    if(file.size>40*1024*1024) { hoursMessage("O PDF passa de 40 MB. Exporte um período ou uma área por vez.",true); return; }
+    openPdf(async()=>new Uint8Array(await file.arrayBuffer()),file.name);
+  }
+  function renderHours() {
+    $("drop").classList.toggle("small",Boolean(report));
+    $("hours-result").hidden=!report;
+    $("sample").hidden=!source.samplePdf || Boolean(report);
+    $("pick").textContent=report?"Trocar PDF":"Escolher PDF";
+    $("forget").hidden=!report;
+    $("drop-title").textContent=report?report.name:"Arraste o PDF do banco de horas para cá";
+    $("drop-note").textContent=report?`Relatório de ${monthName(report.ref).toLowerCase()} de ${report.ref.slice(0,4)} · ${plural(report.rows.length,"técnico lido","técnicos lidos")}`:
+      "O arquivo é lido neste navegador. Nada é enviado nem salvo: ao recarregar a página, ele some.";
+    if(!report) return;
+    const areas=[...new Set(report.rows.filter(r=>r.person).map(r=>r.person.area))].sort();
+    const keep=$("h-area").value;
+    $("h-area").innerHTML=option("","Todas")+areas.map(a=>option(a,a)).join("");
+    $("h-area").value=areas.includes(keep)?keep:"";
+    const age=(Number(today.slice(0,4))-Number(report.ref.slice(0,4)))*12+Number(today.slice(5,7))-Number(report.ref.slice(5));
+    const out=report.rows.filter(r=>!r.person), notes=[...report.notes];
+    if(age>1) notes.unshift(`O relatório é de ${monthName(report.ref).toLowerCase()} de ${report.ref.slice(0,4)}, ${age} meses atrás. Confira se há um mais novo.`);
+    if(out.length) notes.push(plural(out.length,"matrícula do PDF não está","matrículas do PDF não estão")+" no seu cadastro: "+out.slice(0,12).map(r=>r.id).join(", ")+(out.length>12?"…":"")+".");
+    if(report.missing.length) notes.push(plural(report.missing.length,"técnico seu não aparece","técnicos seus não aparecem")+" no PDF: "+report.missing.slice(0,12).map(p=>p.name).join(", ")+(report.missing.length>12?"…":"")+".");
+    $("hours-notes").hidden=!notes.length;
+    $("hours-notes").innerHTML=`<summary>${plural(notes.length,"ponto","pontos")} para conferir</summary><ul>${notes.map(n=>"<li>"+esc(n)+"</li>").join("")}</ul>`;
+    renderHoursData();
+  }
+  function renderHoursData() {
+    const query=squash($("h-search").value), area=$("h-area").value, only=$("h-only").value, columns=report.columns;
+    const parts=r=>[...r.months,r.current];
+    const rows=report.rows.filter(r=>(!query||squash(r.name+" "+(r.person?.name||"")+" "+r.id).includes(query)||r.id===Hours.key(query)) && (!area||r.person?.area===area) &&
+      (!only||only==="credit"&&r.balance>0||only==="debit"&&r.balance<0||only==="due"&&parts(r)[0]>0||only==="out"&&!r.person));
+    const sum=(list,pick)=>list.reduce((total,r)=>total+(pick(r)||0),0);
+    const credit=rows.filter(r=>r.balance>0), debit=rows.filter(r=>r.balance<0), due=rows.filter(r=>parts(r)[0]>0);
+    const card=(label,value,note,cls="")=>`<article class="${cls}"><h3>${label}</h3><strong>${value}</strong><small>${note}</small></article>`;
+    $("hours-kpis").innerHTML=card("Saldo da equipe",clock(sum(rows,r=>r.balance)),plural(rows.length,"técnico","técnicos"))+
+      card("Compensar até "+day(columns[0].until).slice(0,5),clock(sum(due,r=>parts(r)[0])),due.length?plural(due.length,"técnico","técnicos")+", horas de "+monthName(columns[0].month).toLowerCase():"Nada vence primeiro",due.length?"bad":"")+
+      card("Em crédito",clock(sum(credit,r=>r.balance)),plural(credit.length,"técnico tem","técnicos têm")+" horas a folgar")+
+      card("Em débito",clock(sum(debit,r=>r.balance)),plural(debit.length,"técnico deve","técnicos devem")+" horas")+
+      card("Horas extras",clock(sum(rows,r=>r.he50)+sum(rows,r=>r.he100)),"50%: "+clock(sum(rows,r=>r.he50))+" · 100%: "+clock(sum(rows,r=>r.he100)))+
+      card("Faltas",clock(sum(rows,r=>r.absent)),plural(rows.filter(r=>r.absent).length,"técnico","técnicos")+" · atrasos "+clock(sum(rows,r=>r.late)));
+    renderDeadlines(rows,parts);
+    const first=columns.findIndex((c,i)=>rows.some(r=>parts(r)[i]>0));
+    const queue=first<0?[]:rows.filter(r=>parts(r)[first]>0).sort((a,b)=>parts(b)[first]-parts(a)[first]).slice(0,6);
+    $("hours-first").innerHTML=`<h2>Quem folga primeiro</h2>${queue.length?`<p>Mais horas a compensar até <b>${day(columns[first].until)}</b></p>
+      <ol>${queue.map(r=>`<li><button data-open="${esc(r.person?.id||"")}" ${r.person?"":"disabled"}><span>${esc(r.person?.name||r.name||r.id)}<small>${esc(r.person?.area||"Fora do cadastro")}</small></span><b>${clock(parts(r)[first])}</b></button></li>`).join("")}</ol>`:"<p>Ninguém tem horas a compensar com estes filtros.</p>"}`;
+    const heads=[["name","Técnico"],["id","Matrícula"],["area","Área"],["balance","Saldo"],["accrued","Acumuladas"],
+      ...columns.map((c,i)=>["p"+i,monthName(c.month)+(c.current?" (vigente)":""),"até "+day(c.until).slice(0,5)+"/"+c.until.slice(2,4)]),
+      ["transfer","Transf. folha"],["he50","HE 50%"],["he100","HE 100%"],["late","Atrasos"],["absent","Faltas"]];
+    const value=(r,by)=>by==="name"?squash(r.person?.name||r.name):by==="area"?r.person?.area||"~":by==="id"?r.id.padStart(20,"0"):by[0]==="p"?parts(r)[Number(by.slice(1))]:r[by]||0;
+    const sorted=[...rows].sort((a,b)=>{
+      const x=value(a,sorting.by), y=value(b,sorting.by);
+      return (x<y?-1:x>y?1:0)*(sorting.down?-1:1);
+    });
+    $("hours-summary").textContent=plural(rows.length,"técnico","técnicos")+" de "+report.rows.length;
+    $("hours-table").innerHTML=rows.length?`<div class="scroller" tabindex="0" role="region" aria-label="Banco de horas por técnico"><table><thead><tr>${heads.map(([by,label,note])=>
+      `<th scope="col" class="${by==="name"?"name":""}" aria-sort="${sorting.by===by?sorting.down?"descending":"ascending":"none"}"><button data-sort="${by}">${label}${note?`<small>${note}</small>`:""}</button></th>`).join("")}</tr></thead>
+      <tbody>${sorted.map(r=>`<tr><th scope="row" class="name">${r.person?`<button data-open="${esc(r.person.id)}">${esc(r.person.name)}</button>`:esc(r.name||"Sem nome no PDF")}${r.person?"":"<small>Fora do cadastro</small>"}</th>
+        <td>${esc(r.id)}</td><td>${esc(r.person?.area||"–")}</td><td class="total">${signed(r.balance)}</td><td>${signed(r.accrued)}</td>
+        ${parts(r).map((n,i)=>`<td class="${i===0&&n>0?"due":""}">${signed(n)}</td>`).join("")}
+        ${[r.transfer,r.he50,r.he100,r.late,r.absent].map(n=>`<td>${signed(n)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:
+      '<p class="no-results">Nenhum técnico com estes filtros.</p>';
+  }
+  // Para cima, horas a folgar. Para baixo, horas devidas. Cada par vence junto.
+  function renderDeadlines(rows,parts) {
+    const bars=report.columns.map((c,i)=>({...c,
+      credit:rows.reduce((t,r)=>t+Math.max(0,parts(r)[i]),0),debit:rows.reduce((t,r)=>t+Math.min(0,parts(r)[i]),0)}));
+    const up=Math.max(...bars.map(b=>b.credit)), down=Math.max(...bars.map(b=>-b.debit)), all=Math.max(1,up+down);
+    const html=`<header><h2>Quando as horas vencem</h2><div class="legend"><span><i class="weekday"></i>A folgar</span><span><i class="weekend"></i>Devidas</span></div></header>
+      <div class="dues" style="--up:${up/all};--down:${down/all}">${bars.map((b,i)=>`<div class="due-col" role="group" aria-label="${monthName(b.month)}, até ${day(b.until)}: ${clock(b.credit)} a folgar e ${clock(-b.debit)} devidas">
+        <div class="up"><b>${b.credit?clock(b.credit):""}</b><i style="height:${up?b.credit/up*100:0}%;--i:${i}"></i></div>
+        <div class="down"><i style="height:${down?-b.debit/down*100:0}%;--i:${i}"></i><b>${b.debit?clock(b.debit):""}</b></div>
+        <p>${monthName(b.month)}${b.current?" (vigente)":""}<small>até ${day(b.until)}</small></p></div>`).join("")}</div>`;
+    // Ordenar a tabela não muda o gráfico, então ele não é refeito.
+    if(html!==drawn || !$("hours-chart").innerHTML) $("hours-chart").innerHTML=drawn=html;
+  }
+  function openPerson(id) {
+    person=user(id);
+    selected=today;
+    show("week");
+    $("title").focus();
+    window.scrollTo(0,0);
+  }
+  $("sections").onclick=event=>{ const to=event.target.closest("button")?.dataset.section; if(to) section(to); };
+  $("pick").onclick=()=>$("file").click();
+  $("file").onchange=event=>{ chooseFile(event.target.files[0]); event.target.value=""; };
+  $("sample").onclick=()=>openPdf(async()=>source.samplePdf(),"exemplo-banco-de-horas.pdf");
+  $("forget").onclick=()=>{ report=null; hoursMessage(""); renderHours(); $("pick").focus(); };
+  $("drop").ondragover=event=>{ event.preventDefault(); $("drop").classList.add("over"); };
+  $("drop").ondragleave=event=>{ if(!$("drop").contains(event.relatedTarget)) $("drop").classList.remove("over"); };
+  $("drop").ondrop=event=>{ event.preventDefault(); $("drop").classList.remove("over"); chooseFile(event.dataTransfer.files[0]); };
+  $("hours-filters").onsubmit=event=>event.preventDefault();
+  $("hours-filters").oninput=renderHoursData;
+  $("hours-result").onclick=event=>{
+    const button=event.target.closest("button");
+    if(button?.dataset.open) openPerson(button.dataset.open);
+    if(!button?.dataset.sort) return;
+    const by=button.dataset.sort;
+    sorting={by,down:sorting.by===by?!sorting.down:!["name","area","id"].includes(by)};
+    const left=$("hours-table").querySelector(".scroller").scrollLeft;
+    renderHoursData();
+    $("hours-table").querySelector(".scroller").scrollLeft=left;
+    $("hours-table").querySelector(`[data-sort="${by}"]`).focus({preventScroll:true});
+  };
+
   // ---- Gerar escala ----
   // Mesmo limite do motor: o domingo cabe até metade da área.
   function advice(n,sunday,saturday) {
@@ -707,6 +858,7 @@
       setupFilters();
       focusDay=request.start;
       lock(false);
+      document.body.dataset.section="roster";
       show("team");
       $("calendar").reach?.(request.start);
       notice("Escala publicada"+(source.demo?" neste navegador":"")+" a partir de "+date(request.start)+".");

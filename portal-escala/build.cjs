@@ -8,15 +8,29 @@ const output = path.join(__dirname, "dist", mode);
 fs.mkdirSync(output,{recursive:true});
 const read = file => fs.readFileSync(path.join(source,file),"utf8");
 const save = (file,text) => fs.writeFileSync(path.join(output,file),text);
+const esbuild = require("esbuild");
+// Um arquivo só, carregado quando o gestor abre um PDF. Roda sem worker e sem rede.
+esbuild.buildSync({
+  stdin:{resolveDir:__dirname,contents:`
+    import * as worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs";
+    import {getDocument} from "pdfjs-dist/legacy/build/pdf.min.mjs";
+    globalThis.pdfjsWorker = worker;
+    window.PdfText = {getDocument};`},
+  bundle:true,platform:"browser",format:"iife",minify:true,target:["es2022"],
+  banner:{js:"/* PDF.js, Mozilla Foundation, licença Apache-2.0: https://github.com/mozilla/pdf.js */"},
+  outfile:path.join(output,"leitor-pdf.js")
+});
 let html = read("index.html");
 if (mode === "demo") {
+  // connect-src none: o navegador impede a página de enviar qualquer dado para fora.
+  html = html.replace('<meta name="viewport"',()=>`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport"`);
   html = html.replace('<link rel="stylesheet" href="fonts.css">',()=>"<style>\n"+read("fonts.css")+"\n</style>");
   html = html.replace('<link rel="stylesheet" href="style.css">',()=>"<style>\n"+read("style.css")+"\n</style>");
-  for (const file of ["engine.js","demo.js","app.js"]) {
+  for (const file of ["engine.js","hours.js","demo.js","app.js"]) {
     html = html.replace('<script src="'+file+'"></script>',()=>"<script>\n"+read(file)+"\n</script>");
   }
 } else {
-  const esbuild = require("esbuild");
   const bundle = (file,opts) => esbuild.buildSync({
     bundle:true,platform:"browser",format:"iife",minify:true,
     target:["es2022"],outfile:path.join(output,file),...opts
@@ -30,6 +44,7 @@ if (mode === "demo") {
   save("style.css",read("style.css"));
   save("fonts.css",read("fonts.css"));
   save("app.js",read("app.js"));
+  save("hours.js",read("hours.js"));
   html = html.replace('<script src="engine.js"></script>',"").replace('src="demo.js"','src="corporate.js"');
   if (/src="(demo|engine).js"/.test(html)) throw Error("Build corporativo inválido.");
 }

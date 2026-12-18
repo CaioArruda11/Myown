@@ -1,6 +1,6 @@
 # Portal de Escalas 5×2
 
-[Abrir a demonstração](https://caioarruda11.github.io/Myown/portal-escala/) · [Configuração Microsoft e SharePoint](MICROSOFT.md)
+[Abrir a demonstração](https://escala5x2.github.io/) · [Configuração Microsoft e SharePoint](MICROSOFT.md)
 
 A demonstração usa pessoas e matrículas fictícias. As publicações ficam no armazenamento local do navegador, compartilhadas pelos perfis simulados nesse navegador. A simulação de turno vale até recarregar a página. O ambiente corporativo usa a API Python, sem seletor de perfil ou acesso ao armazenamento da demonstração.
 
@@ -39,7 +39,7 @@ A API revalida a identidade e o cadastro a cada chamada. O servidor calcula o co
 
 ## Executar e testar
 
-Rode a partir da pasta do projeto, com Python 3.11 ou superior e Node 22 ou superior. Para a demonstração autônoma, basta executar `node build.cjs demo` e abrir `dist/demo/index.html`. O arquivo inclui CSS, JavaScript e as fontes DM Sans e Barlow Condensed, com as licenças de distribuição em web/fonts.css. Na branch de publicação, o único artefato servido é `portal-escala/index.html`.
+Rode a partir da pasta do projeto, com Python 3.11 ou superior e Node 22 ou superior. Para a demonstração autônoma, basta executar `node build.cjs demo` e abrir `dist/demo/index.html`. O arquivo inclui CSS, JavaScript e as fontes DM Sans e Barlow Condensed, com as licenças de distribuição em web/fonts.css. O leitor de PDF fica ao lado, em `leitor-pdf.js`, e só é carregado quando alguém abre um PDF.
 
 ```sh
 python -m venv .venv
@@ -69,4 +69,16 @@ As duas operações POST recebem `start`, `end`, `ids` (lista), `version` da lei
 
 ## Publicação
 
-O código fica em `portal-escala/` na branch padrão. A branch `portal-escala-pages` contém unicamente o HTML de demonstração. A publicação é manual e independente da branch de desenvolvimento. O pacote corporativo requer sua própria origem HTTPS e a API hospedada pela organização.
+O código fica em `portal-escala/` na branch padrão. A demonstração é servida em https://escala5x2.github.io/, pelo repositório `Escala5x2/escala5x2.github.io`, que recebe só os dois arquivos de `dist/demo`. A branch `portal-escala-pages` encaminha o endereço antigo para o novo. A publicação é manual e independente da branch de desenvolvimento. O pacote corporativo requer sua própria origem HTTPS e a API hospedada pela organização.
+
+## Banco de horas
+
+Em **Gestão > Banco de horas**, o gestor abre o PDF da folha. A leitura acontece no navegador, com o PDF.js: o arquivo não é enviado nem gravado.
+
+- A matrícula perde os zeros da frente no PDF e no cadastro antes do cruzamento.
+- O sinal de menos depois do número (`79:51-`) indica horas devidas.
+- Cada mês vence no último dia do sexto mês seguinte. Se o PDF trouxer a tabela de prazos, valem as datas dela.
+- Linhas sem matrícula, matrículas repetidas ou fora do cadastro e somas que não fecham aparecem em "pontos para conferir".
+- PDFs digitalizados (imagem) ou com senha são recusados com explicação.
+
+`node tests/hours.cjs` confere a leitura. Nunca inclua um PDF real neste repositório.

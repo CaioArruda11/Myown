@@ -14,7 +14,7 @@ window.PortalSource = (() => {
     join(id,name,"supervisor",parent,area);
     for (let i=0;i<size;i++,count++) {
       const status = area==="Centro" && i===14 || area==="Norte" && i===12 ? "duplado" : area==="Leste" && i===10 ? "afastado" : "ativo";
-      join("T"+String(count+1).padStart(2,"0"),given[count%17]+" "+family[(count*5+Math.floor(count/17))%13],"tecnico",id,area,status);
+      join("900"+String(count+1).padStart(2,"0"),given[count%17]+" "+family[(count*5+Math.floor(count/17))%13],"tecnico",id,area,status);
     }
   }
   const key = "escala-demo-v3", origin = "2026-10-05";
@@ -34,10 +34,10 @@ window.PortalSource = (() => {
   // Refaz a escala desde a origem e aplica cada mudança só da sua segunda-feira em diante.
   function build(db) {
     const monday = add(period.today,-((new Date(period.today).getUTCDay()+6)%7));
-    const absences = {T04:{},T19:{},T33:{}};
-    for (let i=7;i<21;i++) absences.T04[add(monday,i)] = "FE";
-    for (const i of [2,3,4]) absences.T19[add(monday,i)] = "AT";
-    for (const i of [8,9]) absences.T33[add(monday,i)] = "TR";
+    const absences = {90004:{},90019:{},90033:{}};
+    for (let i=7;i<21;i++) absences["90004"][add(monday,i)] = "FE";
+    for (const i of [2,3,4]) absences["90019"][add(monday,i)] = "AT";
+    for (const i of [8,9]) absences["90033"][add(monday,i)] = "TR";
     full = Engine.generate(roster,origin,period.end,defaults,absences).schedule;
     for (const change of db.changes) {
       const people = roster.filter(p => change.ids.includes(p.id));
@@ -54,7 +54,7 @@ window.PortalSource = (() => {
     build(db);
     const areas = new Set(people.map(p => p.area));
     for (const p of people) {
-      const birthday = ["T01","C01","S01"].includes(p.id) ? add(today,14).slice(5) : null;
+      const birthday = ["90001","C01","S01"].includes(p.id) ? add(today,14).slice(5) : null;
       metrics[p.id] = Engine.metrics({...p,birthday},full,today,start,end);
       schedule[p.id] = Object.fromEntries(Object.entries(full[p.id]).filter(([d]) => start<=d && d<=end));
     }
@@ -86,10 +86,52 @@ window.PortalSource = (() => {
     };
     return navigator.locks ? navigator.locks.request(key,save) : save();
   }
+  // PDF fictício com o mesmo desenho do relatório da folha, para experimentar a leitura.
+  function samplePdf() {
+    const ref=period.today.slice(0,7), [year,month]=ref.split("-").map(Number), names=Hours.MONTHS;
+    const people=[...scope().filter(p=>p.role==="tecnico").slice(0,-1),{id:"99999",name:"Pessoa Fora do Cadastro"}];
+    const columns=[["Matrícula",44],["Nome",112],["Mês",42],["Transferido|Folha",56],["Horas|Acumuladas",58],["Saldo",46],
+      ...Array.from({length:6},(_,i)=>[names[(month+5+i)%12].replace(/^./,c=>c.toUpperCase()),48]),["HE 50%",44],["HE 100%",46],["Atrasos",42],["Faltas",40]];
+    let seed=7;
+    const roll=n=>Math.floor((seed=seed*48271%2147483647)/2147483647*n);
+    const text=n=>n?Math.floor(Math.abs(n)/60).toString().padStart(2,"0")+":"+String(Math.abs(n)%60).padStart(2,"0")+(n<0?"-":""):"";
+    const pages=[];
+    let out="", y=0;
+    const write=(s,x,at,size=7)=>{ out+=`BT /F1 ${size} Tf 1 0 0 1 ${x.toFixed(1)} ${at.toFixed(1)} Tm (${s.replace(/[()\\]/g,"\\$&")}) Tj ET\n`; };
+    const line=(cells,at)=>{ let x=20; cells.forEach((s,i)=>{ s.split("|").forEach((t,k)=>write(t,i===1?x+3:x+(columns[i][1]-t.length*3.7)/2,at-k*9)); x+=columns[i][1]; }); };
+    const header=()=>{ line(columns.map(c=>c[0]),560); y=530; };
+    header();
+    for(const p of people) {
+      if(y<60) { pages.push(out); out=""; header(); }
+      const sign=roll(6)===0?-1:1, empty=roll(5);
+      const months=Array.from({length:6},(_,i)=>i<empty?0:sign*(40+roll(1500)));
+      const accrued=months.reduce((a,b)=>a+b,0), now=sign*roll(900);
+      line([p.id.padStart(8,"0"),p.name.toUpperCase(),String(month).padStart(2,"0")+"."+year,"",text(accrued),text(accrued+now),...months.map(text),
+        text(roll(3)?0:roll(300)),text(roll(2)?0:roll(1200)),"",text(roll(4)?0:432)],y);
+      y-=24;
+    }
+    pages.push(out);
+    out="";
+    write("Campo",40,540,9); write("Descritivo",260,540,9);
+    for(let i=0;i<6;i++) {
+      const m=new Date(Date.UTC(year,month-7+i,1)).toISOString().slice(0,7), until=Hours.deadline(m);
+      write((i+1)+"º mês "+names[Number(m.slice(5))-1].replace(/^./,c=>c.toUpperCase()),40,520-i*15,9);
+      write("Saldo a compensar até "+until.split("-").reverse().join("."),260,520-i*15,9);
+    }
+    pages.push(out);
+    const objects=["<</Type/Catalog/Pages 2 0 R>>",`<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_,i)=>4+2*i+" 0 R").join(" ")}]>>`,
+      "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"];
+    pages.forEach((body,i)=>objects.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 842 595]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5+2*i} 0 R>>`,`<</Length ${body.length}>>stream\n${body}endstream`));
+    let file="%PDF-1.4\n";
+    const offsets=objects.map((o,i)=>{ const at=file.length; file+=`${i+1} 0 obj\n${o}\nendobj\n`; return at; });
+    const xref=file.length;
+    file+=`xref\n0 ${objects.length+1}\n0000000000 65535 f \n${offsets.map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")}trailer<</Size ${objects.length+1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+    return Uint8Array.from(file,c=>c.charCodeAt(0));
+  }
   return {
-    demo:true, state, publish,
+    demo:true, state, publish, samplePdf,
     preview: async request => calculate(request).result,
-    profiles: ["C01","S01","T01","S02","C02","T40"].map(id=>roster.find(p=>p.id===id)),
+    profiles: ["C01","S01","90001","S02","C02","90040"].map(id=>roster.find(p=>p.id===id)),
     switchProfile(id) { active = id; },
     reset() { localStorage.removeItem(key); }
   };
