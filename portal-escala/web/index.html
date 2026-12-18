@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#1749de">
+<meta name="theme-color" content="#1746d8">
 <title>Portal de Escalas · 5×2</title>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="style.css">
@@ -45,27 +45,30 @@
     </div>
     <div role="status" id="notice" hidden></div>
     <section id="week" aria-label="Escala individual">
-      <div id="detail" aria-live="polite"></div>
-      <div class="strip" id="strip" role="group" aria-label="Escolha um dia"></div>
-    </section>
-    <section id="overview" aria-label="Indicadores e calendário">
+      <div id="panes" role="group" aria-label="Escolha um dia"></div>
       <div id="metrics"></div>
-      <div class="section-title">
-        <div><h2 id="timeline-heading">Linha do tempo</h2><p id="timeline-summary"></p></div>
-        <div class="actions">
-          <label id="quick"><span data-icon="search"></span><input type="search" id="search" aria-label="Nome ou matrícula" placeholder="Nome ou matrícula"></label>
-          <button class="outline" id="toggle-filters" aria-controls="filters" aria-expanded="false"><span data-icon="filter"></span><span id="filter-text">Filtros</span></button>
-        </div>
-      </div>
-      <form id="filters" hidden>
+      <div class="section-title"><h2>Próximos meses</h2><div id="month-legend" class="legend" role="group" aria-label="Destacar tipo de dia"></div></div>
+      <div id="months"></div>
+    </section>
+    <section id="team" aria-label="Gestão da equipe">
+      <form id="filters">
+        <label id="quick">Técnico<span><span data-icon="search"></span><input type="search" id="search" placeholder="Nome ou matrícula"></span></label>
+        <button type="button" id="more" class="outline" aria-expanded="false"><span data-icon="filter"></span>Mais filtros</button>
+        <label>Área<select id="area"></select></label>
+        <label>Supervisor<select id="supervisor"></select></label>
         <label>De<input type="date" id="from" required></label>
         <label>Até<input type="date" id="to" required></label>
-        <label>Dia da semana<select id="weekday"><option value="">Todos</option></select></label>
-        <label>Tipo de dia<select id="kind"><option value="">Todos</option></select></label>
-        <label class="team-only">Área<select id="area"></select></label>
-        <label class="team-only">Supervisor<select id="supervisor"></select></label>
-        <button type="button" id="clear" class="outline">Limpar filtros</button>
+        <label>Dia da semana<select id="weekday"></select></label>
+        <label>Tipo de dia<select id="kind"></select></label>
+        <button type="button" id="clear" class="outline">Limpar</button>
       </form>
+      <div id="kpis"></div>
+      <div id="alerts" hidden></div>
+      <div id="cover">
+        <div id="chart"></div>
+        <div id="day-areas" aria-live="polite"></div>
+      </div>
+      <div class="section-title"><h2>Escala publicada</h2><p id="summary"></p></div>
       <div id="calendar" class="panel"></div>
     </section>
     <section id="plan" hidden aria-label="Gerador de escala">

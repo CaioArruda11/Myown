@@ -1,7 +1,7 @@
 """Ponto de entrada ASGI. O backend de teste só é injetado pelos testes."""
 from functools import lru_cache
 import os
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
@@ -12,12 +12,17 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from .service import Conflict, Denied, Invalid, Session
 
 
+class Target(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    sunday: int = Field(ge=0, le=1000)
+    saturday: int = Field(ge=0, le=1000)
+
+
 class Rules(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
-    offset: int = Field(ge=0, le=6)
-    minStaff: int = Field(ge=0, le=1000)
-    holidayOff: bool
-    rotate: bool
+    targets: dict[Annotated[str, StringConstraints(min_length=1, max_length=100)], Target] = Field(max_length=200)
+    holiday: Literal["sunday", "off", "normal"]
+    compensate: bool
 
 
 class Plan(BaseModel):

@@ -5,149 +5,199 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const file = folder => pathToFileURL(path.resolve(__dirname,"../dist",folder,"index.html")).href;
 const screenshots = process.env.PORTAL_SCREENSHOTS;
-const shot = async (page,name) => {
-  if (screenshots) await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
-  if (screenshots) await page.screenshot({path:path.join(screenshots,name+".png"),fullPage:true,animations:"disabled"});
-};
+const dow = iso => (new Date(iso).getUTCDay()+6)%7;
+
+// Lê a grade como o usuário vê e confere as regras pessoa por pessoa.
+async function checkGrid(page, root) {
+  const rows = await page.evaluate(selector => {
+    const table = document.querySelector(selector+" table");
+    return Array.from(table.tBodies[0].rows, row => ({name:row.cells[0].firstChild.textContent,
+      codes:Array.from(row.querySelectorAll(".cell"),c=>c.textContent.trim())}));
+  }, root);
+  const start = await page.evaluate(selector => document.querySelector(selector+" [data-iso]")?.dataset.iso, root);
+  return {rows,start};
+}
+function assertRules(rows, first) {
+  for (const {name,codes} of rows) {
+    if (!codes.length || codes.includes("TD") || codes.includes("AF")) continue;
+    let run=0, sunday=false;
+    codes.forEach((code,i) => {
+      const day=(first+i)%7, work=["T","TR"].includes(code);
+      run=work?run+1:0;
+      assert.ok(run<=5,name+": mais de 5 dias seguidos");
+      if (day===6) { assert.ok(!(work && sunday),name+": 2 domingos seguidos"); sunday=work; }
+    });
+  }
+}
+
+async function journey(browser, width) {
+  const faults=[];
+  const context=await browser.newContext({viewport:{width,height:880},timezoneId:"America/Sao_Paulo",
+    isMobile:width<=390,hasTouch:width<=390,reducedMotion:width===1440?"no-preference":"reduce"});
+  const page=await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.on("pageerror",e=>faults.push(e.message));
+  page.on("console",msg=>{if(msg.type()==="error") faults.push(msg.text());});
+  await context.route(/^https?:/,route=>{faults.push(route.request().url());return route.abort();});
+  const $=selector=>page.locator(selector);
+  const fit=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,await $("#title").textContent()+" "+width);
+  const shot=async name=>{
+    if(!screenshots) return;
+    await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect.getTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{}))));
+    await page.screenshot({path:path.join(screenshots,name+"-"+width+".png"),fullPage:true});
+  };
+  await page.goto(file("demo"));
+  await $("#portal").waitFor();
+
+  // Minha semana
+  await $("#subject").selectOption("T01");
+  assert.equal(await $(".pane").count(),7);
+  assert.equal(await $(".pane.open").count(),1);
+  assert.equal(await $("#metrics article").count(),7);
+  assert.equal(await $("#months section").count()>=3,true);
+  await fit();
+  await shot("semana");
+  await $("#next-week").click();
+  await $("#prev-week").click();
+  await $("#next-week").click();
+  await $(".pane.work:not(.open) .day").first().focus();
+  await page.keyboard.press("Enter");
+  await $("#shift").selectOption("1");
+  assert.match(await $(".pane.open .detail").innerText(),/13:00/);
+  assert.equal(await $(".orb-track").evaluate(el=>el.getAnimations().length>0),width===1440);
+  await $("#shift").selectOption("2");
+  assert.match(await $(".pane.open .detail").innerText(),/22:00[\s\S]*dia seguinte/);
+  await shot("noite");
+  await $(".pane.rest .day").first().click();
+  assert.equal(await $("#shift").count(),0);
+  assert.match(await $(".pane.open .detail").innerText(),/Folga/);
+  await fit();
+  await shot("folga");
+  await $("#month-legend [data-code=F]").click();
+  assert.equal(await $('#months [data-code="F"].dim').count(),0);
+  assert.ok(await $('#months [data-code="T"].dim').count()>30);
+  await $("#months [data-iso]").last().click();
+  assert.equal(await $("#months [aria-current]").count(),1);
+  assert.equal(await $("#next-week").isDisabled(),true);
+  await $("#today").click();
+
+  // Gestão
+  await $('[data-view="team"]').click();
+  assert.equal(await $("#calendar tbody tr").count(),43);
+  assert.equal(await $("#kpis article").count(),6);
+  assert.match(await $("#kpis article").last().innerText(),/\b0\b/);
+  assert.equal(await $("#alerts").isVisible(),false);
+  assert.ok(await $(".col").count()>=89);
+  const today=await checkGrid(page,"#calendar");
+  assertRules(today.rows,dow(today.start));
+  await fit();
+  await shot("gestao");
+  await $(".col.weekend").nth(2).click();
+  assert.match(await $("#day-areas").innerText(),/sábado[\s\S]*em campo[\s\S]*Pedido/i);
+  await page.keyboard.press("ArrowRight");
+  assert.match(await $("#day-areas").innerText(),/domingo/i);
+  if(width>390) {
+    await $("#calendar tbody tr").nth(5).locator("button").nth(3).hover();
+    assert.equal(await $("#calendar tbody tr.is-row").count(),1);
+    assert.equal(await $("#calendar tbody .is-col").count(),43);
+  }
+  await $("#calendar tbody tr").nth(4).locator("button").first().focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await $("#calendar .is-row .is-col :focus").getAttribute("data-person"),"T02");
+  if(await $("#more").isVisible()) await $("#more").click();
+  await $("#area").selectOption("Norte");
+  assert.equal(await $("#calendar tbody tr").count(),14);
+  assert.match(await $("#kpis article").first().innerText(),/12/);
+  await $("#search").fill("nuno");
+  assert.equal(await $("#calendar tbody tr").count(),1);
+  await $("#search").fill("");
+  await $("#weekday").selectOption("6");
+  assert.ok(await $("#calendar .date").count()>=12);
+  await $("#kind").selectOption("T");
+  assert.equal(await $("#calendar .cell.F").count(),0);
+  await $("#from").fill("2020-01-01");
+  assert.match(await $("#calendar").innerText(),/Escolha um período/);
+  await $("#clear").click();
+  await $("#calendar tbody tr").nth(6).locator("button").nth(2).click();
+  assert.equal(await $("#subject").inputValue(),"T03");
+
+  // Perfis
+  await $("#profile").selectOption("T01");
+  await $("#portal").waitFor();
+  assert.equal(await $("#tabs").isVisible(),false);
+  assert.equal(await $("#subject option").count(),1);
+  await $("#profile").selectOption("C02");
+  assert.equal(await $("#subject option").count(),14);
+  await $("#profile").selectOption("S01");
+  assert.equal(await $("#subject option").count(),16);
+
+  // Gerar: limite da metade, prévia, publicação e persistência
+  await $('[data-view="plan"]').click();
+  const slide=(kind,value)=>$(`[data-area="Centro"] [data-kind=${kind}]`).fill(String(value));
+  await slide("sunday",8);
+  assert.match(await $(".advice").innerText(),/metade/);
+  assert.equal(await $("#planner [type=submit]").isDisabled(),true);
+  await slide("sunday",6);
+  await slide("saturday",4);
+  assert.equal(await $("#planner [type=submit]").isDisabled(),true);
+  await slide("saturday",9);
+  await fit();
+  await shot("gerar");
+  const starts=await $("#p-from option").evaluateAll(els=>els.map(e=>e.value));
+  assert.ok(starts.every(d=>dow(d)===0));
+  await $("#p-from").selectOption(starts[2]);
+  await $("#planner [type=submit]").click();
+  await $("#publish").waitFor();
+  await fit();
+  await shot("conferir");
+  const proposed=await checkGrid(page,"#preview-grid");
+  assertRules(proposed.rows,0);
+  assert.equal(proposed.rows.filter(r=>r.codes[6]==="T").length,6);
+  assert.equal(proposed.rows.filter(r=>r.codes[5]==="T").length,9);
+  await $("#publish").click();
+  await $("#notice").waitFor();
+  assert.match(await $("#notice").textContent(),/publicada/);
+  await page.reload();
+  await $("#profile").selectOption("S01");
+  await $('[data-view="team"]').click();
+  const saved=await checkGrid(page,"#calendar");
+  const before=(Date.parse(starts[2])-Date.parse(saved.start))/864e5;
+  for(const row of proposed.rows) {
+    const now=saved.rows.find(r=>r.name===row.name).codes, old=today.rows.find(r=>r.name===row.name).codes;
+    assert.deepEqual(now.slice(before),row.codes);
+    assert.deepEqual(now.slice(0,before),old.slice(0,before),"o passado mudou");
+  }
+  assertRules(saved.rows,dow(saved.start));
+  assert.match(await $("#kpis article").last().innerText(),/\b0\b/);
+  await $('[data-view="plan"]').click();
+  assert.equal(await $('[data-area="Centro"] [data-kind=sunday]').inputValue(),"6");
+  await $("#planner [type=submit]").click();
+  await $("#publish").waitFor();
+  await page.evaluate(()=>{
+    const db=JSON.parse(localStorage.getItem("escala-demo-v3"));
+    db.version="24";
+    localStorage.setItem("escala-demo-v3",JSON.stringify(db));
+  });
+  await $("#publish").click();
+  await $("#notice").waitFor();
+  assert.match(await $("#notice").textContent(),/Outra publicação/);
+  await $("#reset").click();
+  await $("#portal").waitFor();
+  assert.equal(await page.evaluate(()=>localStorage.getItem("escala-demo-v3")),null);
+  assert.deepEqual(faults,[]);
+  await context.close();
+  console.log(width,"px · semana, gestão, regras na grade, perfis, limites, publicação, passado intacto e versão OK");
+}
 
 (async()=>{
   const browser=await chromium.launch({channel:"chrome",headless:true});
-  const faults=[];
   try {
-    for(const width of [1440,768,390,320]) {
-      const context=await browser.newContext({viewport:{width,height:880},timezoneId:"America/Sao_Paulo",
-        isMobile:width<=390,hasTouch:width<=390,reducedMotion:width===1440?"no-preference":"reduce"});
-      const page=await context.newPage();
-      page.setDefaultTimeout(5000);
-      page.on("pageerror",e=>faults.push(e.message));
-      page.on("console",msg=>{if(msg.type()==="error") faults.push(msg.text());});
-      await context.route(/^https?:/,route=>{faults.push(route.request().url());return route.abort();});
-      const $=selector=>page.locator(selector);
-      const checkFit=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false,await $("#title").textContent()+" "+width);
-      await page.goto(file("demo"));
-      assert.deepEqual(faults,[]);
-      await $("#portal").waitFor();
-      assert.equal(await $(".day").count(),7);
-      assert.equal(await $("#metrics article").count(),5);
-      const stamps=await $(".day i").evaluateAll(els=>els.map(el=>getComputedStyle(el).animationName));
-      assert.ok(stamps.every(name=>name===(width===1440?"stamp":"none")));
-      await checkFit();
-      await page.evaluate(()=>document.fonts.ready);
-      await shot(page,"inicio-"+width);
-      await $("#next-week").click();
-      await $("#prev-week").click();
-      await $("#strip .day.work").first().focus();
-      await page.keyboard.press("Enter");
-      await $("#shift").selectOption("1");
-      assert.match(await $("#detail").innerText(),/13:00/);
-      assert.equal(await $(".orb-track").getAttribute("data-start"),"13");
-      assert.equal(await $(".orb-track").evaluate(el=>el.getAnimations().length>0),width===1440);
-      await $("#shift").selectOption("2");
-      assert.match(await $("#detail").innerText(),/22:00/);
-      assert.match(await $("#detail").innerText(),/dia seguinte/);
-      assert.equal(await $(".arc .run").count(),1);
-      if(width===1440) await shot(page,"noite");
-      await $("#strip .day:not(.work)").first().click();
-      assert.equal(await $("#shift").count(),0);
-      assert.equal(await $(".arc .run").count(),0);
-      if(width===390) await shot(page,"folga");
-      await $("#strip .day.work").first().click();
-      assert.equal(await $("#shift").inputValue(),"2");
-      await $("#today").click();
-      await shot(page,"individual-"+width);
-      await $('[data-view="team"]').click();
-      assert.equal(await $("#calendar tbody tr").count(),11);
-      assert.ok(await $("#calendar .date").count()>=89);
-      assert.equal(await $("#calendar .date.weekend").count()>0,true);
-      await checkFit();
-      await shot(page,"equipe-"+width);
-      const head = $("#calendar thead .date").first();
-      if(width<=390) {
-        await head.tap();
-        assert.equal(await $("#calendar tbody .is-col").count(),11);
-        await $("#calendar tbody tr").nth(2).locator("button").first().tap();
-        assert.equal(await $("#subject").inputValue(),"S02");
-        await $('[data-view="team"]').tap();
-      } else {
-        await $("#calendar tbody tr").nth(4).locator("button").nth(3).hover();
-        assert.equal(await $("#calendar tbody tr.is-row").count(),1);
-        assert.equal(await $("#calendar tbody .is-col").count(),11);
-      }
-      await $("#calendar tbody tr").nth(2).locator("button").first().focus();
-      await page.keyboard.press("ArrowRight");
-      await page.keyboard.press("ArrowDown");
-      assert.equal(await $("#calendar tbody .is-row .is-col :focus").getAttribute("data-person"),"T01");
-      assert.equal(await $("#calendar tbody .is-row .is-col :focus").getAttribute("data-index"),"1");
-      await page.keyboard.press("ArrowUp");
-      await page.keyboard.press("ArrowLeft");
-      assert.equal(await $("#calendar tbody .is-row .is-col :focus").getAttribute("data-index"),"0");
-      if(width===1440)await shot(page,"realce");
-      assert.equal(await $("#filters").isVisible(),false);
-      await $("#toggle-filters").click();
-      await $("#supervisor").selectOption("S01");
-      assert.equal(await $("#calendar tbody tr").count(),5);
-      await $("#area").selectOption("Campo");
-      assert.equal(await $("#calendar tbody tr").count(),3);
-      await $("#search").fill("Lia");
-      assert.equal(await $("#calendar tbody tr").count(),1);
-      await $("#weekday").selectOption("6");
-      assert.ok(await $("#calendar .date").count()>=12);
-      await $("#kind").selectOption("T");
-      assert.equal(await $("#calendar .cell.F").count(),0);
-      await $("#clear").click();
-      await $("#calendar [data-jump]").last().click();
-      await $("#calendar tbody tr").last().locator("button").last().click();
-      assert.equal(await $("#subject").inputValue(),"T08");
-      await $("#profile").selectOption("T01");
-      assert.equal(await $("#tabs").isVisible(),false);
-      assert.equal(await $("#subject option").count(),1);
-      assert.equal(await $("#calendar tbody tr").count(),1);
-      await $("#profile").selectOption("C02");
-      assert.equal(await $("#subject option").count(),4);
-      await $("#profile").selectOption("S01");
-      assert.equal(await $("#subject option").count(),5);
-      await $('[data-view="plan"]').click();
-      assert.equal(await $('[name="who"]').count(),5);
-      await shot(page,"gerar-"+width);
-      await $("#minimum").fill("100");
-      await $("#planner [type=submit]").click();
-      await $(".conflict").waitFor();
-      assert.equal(await $("#publish").count(),0);
-      await $("#edit-plan").click();
-      await $("#minimum").fill("0");
-      await $("#offset").selectOption("2");
-      await $("#planner [type=submit]").click();
-      await checkFit();
-      if(!await $("#publish").count()) console.log(await $("#review").textContent().then(s=>s.slice(0,450)));
-      await $("#publish").waitFor();
-      await shot(page,"conferencia-"+width);
-      const proposed=await $("#preview-grid tbody tr").first().locator(".cell").allTextContents();
-      await $("#publish").click();
-      await $("#notice").waitFor();
-      assert.match(await $("#notice").textContent(),/publicada/);
-      await page.reload();
-      await $("#profile").selectOption("S01");
-      await $('[data-view="team"]').click();
-      assert.deepEqual(await $("#calendar tbody tr").first().locator(".cell").allTextContents(),proposed);
-      await $('[data-view="plan"]').click();
-      assert.equal(await $("#offset").inputValue(),"2");
-      await $("#planner [type=submit]").click();
-      await page.evaluate(()=>{
-        const db=JSON.parse(localStorage.getItem("escala-demo-v2"));
-        db.version="24";
-        localStorage.setItem("escala-demo-v2",JSON.stringify(db));
-      });
-      await $("#publish").click();
-      await $("#notice").waitFor();
-      assert.match(await $("#notice").textContent(),/Outra publicação/);
-      assert.deepEqual(faults,[]);
-      await context.close();
-      console.log(width,"px · navegação, filtros, perfis, conflitos, publicação, recarga e versão OK");
-    }
+    await Promise.all([1440,768,390,320].map(width=>journey(browser,width)));
     const prod=await browser.newPage();
     await prod.route("**/*",route=>route.request().url().startsWith("file:")?route.continue():route.abort());
     await prod.goto(file("corporate"));
-    await prod.locator("#gate button").waitFor({timeout:4000});
+    await prod.locator("#gate button").waitFor({timeout:8000});
     assert.equal(await prod.locator("#portal").isVisible(),false);
     assert.equal(await prod.evaluate(()=>window.PortalSource?.demo),false);
     console.log("Produção sem configuração · acesso fechado");

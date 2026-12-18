@@ -5,7 +5,6 @@
   const all = selector => Array.from(document.querySelectorAll(selector));
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const option = (id,text) => `<option value="${esc(id)}">${esc(text)}</option>`;
-  const labels = {T:"Trabalho",F:"Folga",FR:"Feriado de folga",FC:"Folga compensatória",FE:"Férias"};
   const roles = {tecnico:"Técnico",supervisor:"Supervisor",coordenador:"Coordenador"};
   const days = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
   const months = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
@@ -32,6 +31,15 @@
   const end = endDate.toISOString().slice(0,10);
   const first = add(today,-((weekday(today)+6)%7));
   const shifts = new Map();
+
+  const labels = {T:"Trabalho",F:"Folga",FR:"Folga de feriado",FC:"Folga compensatória",FO:"Folga extra",FE:"Férias",
+    AT:"Atestado",TR:"Treinamento",TD:"Trabalho (duplado)",FT:"Falta",AF:"Afastado"};
+  const working = code => ["T","TD","TR"].includes(code);
+  const resting = code => ["F","FR","FC","FO"].includes(code);
+  const tone = code => !code ? "empty" : working(code) ? "work" : resting(code) ? "rest" : "away";
+  const weekend = d => [0,6].includes(weekday(d));
+  const monday = d => add(d,-((weekday(d)+6)%7));
+  const plural = (n,one,many) => n+" "+(n===1?one:many);
 
   const strokes = {
     week:"M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m-7 3h2",
@@ -102,9 +110,21 @@
     </svg>`;
   }
 
-  let data, me, person, mode, selected=today, reviewed=null, busy=false, pending=false;
+  // Colinas com início e fim na mesma altura: duas folgas vizinhas formam uma só paisagem.
+  const hills = `<svg class="hills" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 62Q25 48 50 62T100 62V100H0Z" fill="#8fe3b4"/><path d="M0 76Q25 88 50 76T100 76V100H0Z" fill="#3fbf82"/>
+    <path d="M0 90Q25 82 50 90T100 90V100H0Z" fill="#12945c"/></svg>`;
+
+  let data, me, person, mode, selected=today, focusDay=today, reviewed=null, busy=false, pending=false, dimmed="";
   const user = id => data.people.find(p=>p.id === id);
+  const codeOf = (p,d) => data.schedule[p.id]?.[d];
+  const active = p => p.role==="tecnico" && (p.status||"ativo")==="ativo";
   const squash = s => s.normalize("NFD").replace(/\p{Diacritic}/gu,"").toLowerCase().trim();
+  function groupBy(items, name) {
+    const groups=new Map();
+    for(const item of items) groups.set(name(item),[...(groups.get(name(item))||[]),item]);
+    return groups;
+  }
   function notice(text="") {
     $("notice").textContent = text;
     $("notice").hidden = !text;
@@ -120,7 +140,6 @@
   }
   function renderIdentity() {
     if (source.demo) {
-
       $("identity").innerHTML = `<span class="demo">Demonstração</span>
         <label class="profile-wrap"><span class="avatar">${esc(initials(me.name))}</span><span class="account-name">${esc(me.name)}<small>${roles[me.role]}</small></span>${icon("down")}
         <select id="profile" aria-label="Perfil fictício">${source.profiles.map(p=>option(p.id,roles[p.role]+" · "+p.name)).join("")}</select></label>`;
@@ -129,13 +148,13 @@
         source.switchProfile(event.target.value);
         start();
       };
+      $("footer").innerHTML='<span>Demonstração com dados fictícios. As publicações ficam só neste navegador.</span><button id="reset" class="text-button">Restaurar demonstração</button>';
+      $("reset").onclick=()=>{ source.reset(); start(); };
     } else {
       $("identity").innerHTML = `<span>${esc(me.name)} · ${roles[me.role]}</span><button id="logout">Sair</button>`;
       $("logout").onclick=()=>source.logout();
+      $("footer").textContent = "Escala publicada. Os indicadores usam dias previstos na escala.";
     }
-    $("footer").textContent = source.demo ?
-      "Demonstração com dados fictícios. As publicações ficam neste navegador. O login corporativo está desativado." :
-      "Escala publicada · Os indicadores usam dias previstos na escala.";
   }
   async function start(login=false) {
     if (pending || busy) return;
@@ -153,13 +172,11 @@
       me=user(data.me);
       if (!me || !Object.hasOwn(roles,me.role)) throw Error("Cadastro indisponível.");
       person=me;
-      selected=today;
+      selected=focusDay=today;
       reviewed=null;
+      dimmed="";
       renderIdentity();
       $("subject").innerHTML=data.people.map(p=>option(p.id,p.id===me.id?p.name+" (eu)":p.name)).join("");
-      for (const button of all("#tabs button")) {
-        button.hidden=me.role==="tecnico" && button.dataset.view!=="week";
-      }
       $("tabs").hidden=me.role==="tecnico";
       setupFilters();
       $("gate").hidden=true;
@@ -174,155 +191,273 @@
     if (busy || (next!=="week" && me.role==="tecnico")) return;
     mode=next;
     document.body.dataset.view=mode;
-    $("range-controls").hidden=mode!=="week";
-    $("quick").hidden=mode!=="team";
-    $("subject-title").textContent=mode==="team"?"Indicadores de":"Escala de";
-    $("planner").hidden=false;
-
     notice();
     for (const button of all("#tabs button")) button.setAttribute("aria-pressed",String(next===button.dataset.view));
-    $("week").hidden=next!=="week";
-    $("overview").hidden=next==="plan";
-    $("plan").hidden=next!=="plan";
-    $("subject-box").hidden=next==="plan" || data.people.length===1;
+    for (const id of ["week","team","plan"]) $(id).hidden=next!==id;
+    $("range-controls").hidden=next!=="week";
+    $("subject-box").hidden=next!=="week" || data.people.length===1;
     $("subject").value=person.id;
     $("title").textContent=next==="plan"?"Gerar escala":next==="team"?"Gestão da equipe":person.id===me.id?"Minha semana":"Semana de "+person.name;
-    if (next==="plan") { renderPlanner(); return; }
-    for(const label of all(".team-only")) label.hidden=next!=="team";
-    if (next==="week") renderWeek();
-    $("filters").hidden=true;
-    $("toggle-filters").setAttribute("aria-expanded",String(!$("filters").hidden));
-    renderCalendar();
+    if (next==="plan") renderPlanner();
+    else if (next==="team") renderTeam();
+    else { $("panes").innerHTML=""; renderWeek(); renderMetrics(); renderMonths(); }
   }
 
+  // ---- Minha semana: blocos de trabalho e janelas de folga ----
   function renderWeek() {
-    const start=add(selected,-((weekday(selected)+6)%7));
-    const last=add(start,6);
-    $("week-range").textContent=short(start)+" — "+short(last)+" "+last.slice(0,4);
-    $("prev-week").disabled=start<=first;
-    $("next-week").disabled=last>=end;
-    $("strip").innerHTML=span(start,last).map((d,i)=>{
-      const code=data.schedule[person.id]?.[d];
-      const title=full(d)+", "+(labels[code]||"Sem escala");
-      return `<button class="day ${code==="T"?"work":!code?"empty":"rest"}" data-date="${d}" aria-label="${esc(title)}" title="${esc(title)}"
-        aria-pressed="${d===selected}" ${d>end?"disabled":""}>
-        <span class="day-id">${days[weekday(d)]}<b>${d.slice(-2)}</b></span>
-        <span class="day-state"><i style="--i:${i}"></i><span>${labels[code]||"Sem escala"}</span><em>${code||"—"}</em></span></button>`;
-    }).join("");
+    const from=monday(selected), last=add(from,6), box=$("panes");
+    $("week-range").textContent=short(from)+" — "+short(last)+" "+last.slice(0,4);
+    $("prev-week").disabled=from<=first;
+    $("next-week").disabled=add(last,1)>end;
+    if(box.dataset.week!==person.id+from || !box.children.length) {
+      box.dataset.week=person.id+from;
+      box.innerHTML=span(from,last).map((d,i)=>{
+        const code=codeOf(person,d), holiday=data.holidays[d];
+        const title=full(d)+", "+(labels[code]||"Sem escala")+(holiday?", feriado: "+holiday:"");
+        return `<div class="pane ${tone(code)}${weekend(d)?" weekend":""}${holiday?" holiday":""}" style="--i:${i}">
+          ${resting(code)?`<div class="view"><i class="sun"></i>${hills}</div>`:""}
+          <button class="day" data-date="${d}" aria-label="${esc(title)}" ${d>end?"disabled":""}>
+            <span class="dow">${days[weekday(d)]}</span><b>${d.slice(-2)}</b><span class="state">${d===today?"Hoje · ":""}${labels[code]||"Sem escala"}</span></button>
+          <div class="detail" aria-live="polite"><div></div></div></div>`;
+      }).join("");
+    }
     detail();
   }
   function detail() {
-    $("strip").style.setProperty("--index",(weekday(selected)+6)%7);
-    const code=data.schedule[person.id]?.[selected];
-    const key=person.id+"/"+selected;
-    const running=code==="T";
-    const shift=running && source.demo ? shifts.get(key)??0 : null;
-    const holiday=data.holidays[selected];
-    const heading=labels[code]||"Sem escala";
-    const stamp=shift==null?`<strong class="off-name">${heading}</strong>`:
-      `<strong class="shift-time"><time>${formatHour(periods[shift][0])}</time>${icon("arrow")}<time>${formatHour(periods[shift][1])}</time></strong>`;
-    const select=shift!=null?`<label class="shift-link">${icon(shift===2?"moon":"sun")}<span class="select-link">
-      <select id="shift" aria-label="Simular turno">${["Turno da manhã","Turno da tarde","Turno da noite"].map((s,i)=>option(i,s)).join("")}</select>${icon("down")}</span></label>`:"";
-    $("detail").dataset.phase=shift!=null?["morning","afternoon","night"][shift]:running?"unset":"rest";
-    $("detail").innerHTML=`<div class="time-copy">
-      <div class="selected-day">${icon("week")}${caps(fmt(selected,{weekday:"long",day:"numeric",month:"long"}))}</div>
-      ${stamp}
-      <div class="shift-baseline">
-        ${shift!=null?`<span class="work-state">Trabalho</span>${select}`:
-          `<span>${running?"Horário a definir":code?"Sem turno programado":"Aguardando publicação"}</span>`}
-        ${shift===2?"<span class='tomorrow'>Saída no dia seguinte</span>":""}
-      </div>
-      ${holiday?`<div class="holiday-name">${esc(holiday)}</div>`:""}
-    </div><div class="sky">${dayArc(shift,!running)}</div>`;
-    const traveler=$("detail").querySelector(".orb-track");
+    for(const pane of all(".pane")) {
+      const button=pane.querySelector(".day"), open=button.dataset.date===selected;
+      button.setAttribute("aria-pressed",String(open));
+      pane.classList.toggle("open",open);
+      if(!open) pane.querySelector(".detail>div").innerHTML="";
+    }
+    const body=document.querySelector(".pane.open .detail>div");
+    if(!body) return;
+    const code=codeOf(person,selected), key=person.id+"/"+selected, holiday=data.holidays[selected];
+    const later=test=>{ for(let d=add(selected,1);d<=end;d=add(d,1)) if(test(codeOf(person,d))) return d; };
+    const named=d=>fmt(d,{weekday:"long",day:"numeric",month:"long"});
+    const flag=holiday?`<p class="flag">${icon("flag")}${esc(holiday)}</p>`:"";
+    if(working(code)) {
+      const shift=source.demo?shifts.get(key)??0:null, free=later(resting);
+      body.closest(".pane").dataset.phase=shift==null?"":["morning","afternoon","night"][shift];
+      body.innerHTML=`<p class="date">${caps(named(selected))}</p>
+        ${shift==null?`<strong class="big">${labels[code]}</strong>`:`<strong class="shift-time"><time>${formatHour(periods[shift][0])}</time>${icon("arrow")}<time>${formatHour(periods[shift][1])}</time></strong>`}
+        <div class="line">${shift==null?"":`<label class="shift-link">${icon(shift===2?"moon":"sun")}<span class="select-link">
+          <select id="shift" aria-label="Simular turno">${["Turno da manhã","Turno da tarde","Turno da noite"].map((s,i)=>option(i,s)).join("")}</select>${icon("down")}</span></label>`}
+          ${shift===2?"<span>Saída no dia seguinte</span>":""}${free?`<span>Próxima folga: <b>${named(free)}</b></span>`:""}</div>${flag}
+        ${shift==null?"":`<div class="sky">${dayArc(shift,false)}</div>`}`;
+    } else {
+      const back=later(working), saturday=weekday(selected)===0?add(selected,-1):selected;
+      const pair=weekend(selected) && resting(codeOf(person,saturday)) && resting(codeOf(person,add(saturday,1)));
+      body.innerHTML=`<p class="date">${caps(named(selected))}</p>
+        <strong class="big${!pair && (labels[code]||"").length>12?" long":""}">${pair?"Folga dupla":labels[code]||"Sem escala"}</strong>
+        <div class="line">${pair?"<span>Sábado e domingo livres</span>":""}${back&&code?`<span>Volta ao trabalho: <b>${named(back)}</b></span>`:""}</div>${flag}`;
+    }
+    const traveler=body.querySelector(".orb-track");
     if(traveler?.animate && matchMedia("(prefers-reduced-motion: no-preference)").matches){
-      const finish=Number(traveler.dataset.finish);
-      const initial=Number(traveler.dataset.start);
+      const finish=Number(traveler.dataset.finish), initial=Number(traveler.dataset.start);
       const y=t=>-108*Math.sin(Math.PI*t/24);
-      const frames=Array.from({length:25},(_,i)=>{
+      traveler.animate(Array.from({length:25},(_,i)=>{
         const t=initial+(finish-initial)*i/24;
         return {transform:"translate("+((t-finish)*23)+"px,"+(y(t)-y(finish))+"px)"};
-      });
-      traveler.animate(frames,{duration:830,easing:"cubic-bezier(.23,.75,.24,1)"});
+      }),{duration:900,easing:"cubic-bezier(.23,.75,.24,1)"});
     }
     if ($("shift")) {
-      $("shift").value=String(shift);
+      $("shift").value=String(shifts.get(key)??0);
       $("shift").onchange=event=>{
         shifts.set(key,Number(event.target.value));
         detail();
         $("shift").focus({preventScroll:true});
       };
     }
+    for (const el of all("#months [data-iso]")) el.toggleAttribute("aria-current",el.dataset.iso===selected);
   }
+  function renderMetrics() {
+    const m=data.metrics[person.id], run=5-m.remaining;
+    const ahead=span(today,end);
+    const free=ahead.find(d=>d>today && resting(codeOf(person,d)));
+    const pair=ahead.find(d=>weekday(d)===6 && resting(codeOf(person,d)) && resting(codeOf(person,add(d,1))));
+    const upcoming=Object.entries(data.holidays).filter(([d])=>d>=today).sort().slice(0,3);
+    const card=(symbol,label,value,note)=>`<article><h3>${icon(symbol)}${label}</h3><strong>${value}</strong><small>${note}</small></article>`;
+    const marks=Array.from({length:5},(_,i)=>`<i class="${i<run?"filled":""}"></i>`).join("");
+    const inDays=d=>{ const n=(Date.parse(d)-Date.parse(today))/86400000; return n===0?"É hoje":n===1?"É amanhã":"Daqui a "+n+" dias"; };
+    $("metrics").innerHTML=`<div class="five">`+
+      card("cycle","Dias seguidos",`${run} de 5<span class="ticks" aria-hidden="true">${marks}<u></u><u></u></span>`,run===5?"Limite atingido":run?plural(m.remaining,"dia","dias")+" até o limite":"Hoje não é dia de trabalho")+
+      card("sun","Próxima folga",free?short(free):"—",free?inDays(free):"Sem folga no período")+
+      card("week","Folga dupla",pair?short(pair):"—",pair?"Sábado e domingo":"Nenhuma no período")+
+      card("team","Fins de semana",m.weekends,"Com trabalho até "+short(end))+
+      card("clock","Último trabalho",m.lastWorked?short(m.lastWorked):"—","Previsto na escala")+
+      `</div><div class="two">`+
+      card("cake","Day off de aniversário",m.birthdaySoon?"Em breve":"Sem aviso","Nos próximos 30 dias")+
+      `<article class="holidays"><h3>${icon("flag")}Próximos feriados</h3>${upcoming.map(([d,name])=>`<div><b>${short(d)}</b><span>${esc(name)}</span></div>`).join("")}</article></div>`;
+  }
+  // Cinco colunas, um respiro e duas colunas: o calendário já é 5×2.
+  function renderMonths() {
+    const used=new Set();
+    $("months").innerHTML=Array.from(groupBy(span(first,end),d=>d.slice(0,7)),([month,dates])=>{
+      let work=0,free=0;
+      const cells=dates.map(d=>{
+        const code=codeOf(person,d), col=(weekday(d)+6)%7, holiday=data.holidays[d];
+        if(code) used.add(code);
+        work+=working(code); free+=resting(code);
+        const title=full(d)+" · "+(labels[code]||"Sem escala")+(holiday?" · "+holiday:"");
+        return `<button class="${tone(code)}${holiday?" marked":""}${d<today?" past":""}" data-iso="${d}" data-code="${esc(code||"")}" style="grid-column:${col<5?col+1:col+2}"
+          title="${esc(title)}" aria-label="${esc(title)}">${Number(d.slice(-2))}${["T","F",undefined].includes(code)?"":`<small>${esc(code)}</small>`}</button>`;
+      }).join("");
+      return `<section><h3>${caps(fmt(month+"-01",{month:"long"}))}<small>${work} de trabalho · ${plural(free,"folga","folgas")}</small></h3>
+        <div class="month"><span>S</span><span>T</span><span>Q</span><span>Q</span><span>S</span><span class="we">S</span><span>D</span>${cells}</div></section>`;
+    }).join("");
+    $("month-legend").innerHTML=Object.keys(labels).filter(k=>used.has(k)).map(k=>`<button data-code="${k}" aria-pressed="${dimmed===k}"><b class="${k}">${k}</b>${labels[k]}</button>`).join("");
+    for(const el of all("#months [data-iso]")) {
+      el.classList.toggle("dim",Boolean(dimmed) && el.dataset.code!==dimmed);
+      el.toggleAttribute("aria-current",el.dataset.iso===selected);
+    }
+  }
+
+  // ---- Gestão ----
   function setupFilters() {
-    $("weekday").innerHTML=option("","Todos")+days.map((day,i)=>option(i,day)).join("");
-    $("kind").innerHTML=option("","Todos")+Object.entries(labels).map(([k,v])=>option(k,v)).join("");
-    $("area").innerHTML=option("","Todas")+Array.from(new Set(data.people.map(p=>p.area))).map(a=>option(a,a)).join("");
+    const areas=[...new Set(data.people.filter(p=>p.role==="tecnico").map(p=>p.area))];
+    const used=new Set(data.people.flatMap(p=>Object.values(data.schedule[p.id]||{})));
+    $("weekday").innerHTML=option("","Todos")+[1,2,3,4,5,6,0].map(i=>option(i,days[i])).join("");
+    $("kind").innerHTML=option("","Todos")+Object.entries(labels).filter(([k])=>used.has(k)).map(([k,v])=>option(k,v)).join("");
+    $("area").innerHTML=option("","Todas")+areas.map(a=>option(a,a)).join("");
     $("supervisor").innerHTML=option("","Todos")+data.people.filter(p=>p.role==="supervisor").map(p=>option(p.id,p.name)).join("");
     for (const id of ["from","to"]) { $(id).min=today; $(id).max=end; }
     resetFilters();
   }
   function resetFilters() {
     $("filters").reset();
-    $("search").value="";
     $("from").value=today;
     $("to").value=end;
   }
-  function renderStats(from,to) {
-    const m=data.metrics[person.id];
-    const weekends=new Set();
-    for(const d of span(from,to)) {
-      if(data.schedule[person.id]?.[d]!=="T") continue;
-      if(weekday(d)===6) weekends.add(d);
-      if(weekday(d)===0) weekends.add(add(d,-1));
-    }
-    const pendingDays=m.remaining;
-    const upcoming=Object.entries(data.holidays).filter(([d])=>d>=today).sort();
-    const next=[...upcoming.filter(([d])=>!d.endsWith("-07-09")).slice(0,2),
-      ...upcoming.filter(([d])=>d.endsWith("-07-09")).slice(0,1)].sort();
-
-    const card=(symbol,label,value,notes)=>`<article><h3>${icon(symbol)}${label}</h3><strong>${value}</strong><small>${notes}</small></article>`;
-    const marks=Array.from({length:5},(_,i)=>`<i class="${i<5-pendingDays?"filled":""}"></i>`).join("");
-    const cycle=pendingDays==null?"—":pendingDays===0?"Completo":pendingDays===1?"Falta 1 dia":"Faltam "+pendingDays+" dias";
-    $("metrics").innerHTML=
-      card("clock","Último trabalho",m.lastWorked?short(m.lastWorked):"—","Previsto até hoje")+
-      card("week","Fins de semana",weekends.size,"Com trabalho no período")+
-      card("cycle","Ciclo de 5 dias",`${cycle}<span class="ticks" aria-hidden="true">${marks}</span>`,"Previsão sem ponto")+
-      card("cake","Day off de aniversário",m.birthdaySoon?"Em breve":"Sem aviso","Nos próximos 30 dias")+
-      `<article class="holidays"><h3>${icon("flag")}Próximos feriados</h3>${next.length?next.map(([d,name])=>`<div><b>${short(d)}</b><span>${esc(name)}</span></div>`).join(""):"<small>Sem feriados no horizonte</small>"}</article>`;
-  }
   function filteredPeople() {
-    if(mode!=="team")return [person];
-    const query=squash($("search").value);
-    const area=$("area").value, supervisor=$("supervisor").value;
+    const query=squash($("search").value), area=$("area").value, supervisor=$("supervisor").value;
     return data.people.filter(p=>squash(p.name+" "+p.id).includes(query) && (!area||area===p.area) &&
       (!supervisor||supervisor===p.parent||supervisor===p.id));
   }
-  function renderCalendar() {
+  // Quantos o gestor pediu em campo. Vale a última publicação que já começou.
+  function needed(area,d) {
+    const rule=data.targets.filter(t=>t.area===area && t.from<=d).at(-1);
+    if(!rule) return null;
+    if(data.holidays[d] && rule.holiday!=="normal") return rule.holiday==="off"?0:rule.sunday;
+    return weekday(d)===6?rule.saturday:weekday(d)===0?rule.sunday:null;
+  }
+  function coverage(people,d) {
+    const result={field:0,total:0,need:0,rest:0,areas:[]};
+    for(const [area,team] of groupBy(people.filter(active),p=>p.area)) {
+      const complete=team.length===data.people.filter(p=>active(p) && p.area===area).length;
+      const field=team.filter(p=>codeOf(p,d)==="T").length, need=complete?needed(area,d):null;
+      result.areas.push({area,field,total:team.length,need});
+      result.field+=field;
+      result.total+=team.length;
+      result.rest+=team.filter(p=>resting(codeOf(p,d))).length;
+      result.need=need==null||result.need==null?null:result.need+need;
+    }
+    result.away=result.total-result.field-result.rest;
+    result.short=result.areas.some(a=>a.need!=null && a.field<a.need);
+    return result;
+  }
+  const dayType = d => data.holidays[d]?"holiday":weekend(d)?"weekend":"weekday";
+  function renderTeam() {
     const from=$("from").value, to=$("to").value;
-    const filters=[from!==today,to!==end,$("weekday").value,$("kind").value,mode==="team"&&$("area").value,mode==="team"&&$("supervisor").value].filter(Boolean).length;
-    $("filter-text").textContent=filters?"Filtros ("+filters+")":"Filtros";
-    if(!from||!to||from>to||from<today||to>end) {
-      $("calendar").textContent="Selecione um período válido entre "+date(today)+" e "+date(end)+".";
-      $("metrics").innerHTML="";
-      $("timeline-summary").textContent="";
+    const valid=from && to && from<=to && from>=today && to<=end;
+    for(const id of ["kpis","cover"]) $(id).hidden=!valid;
+    if(!valid) {
+      $("calendar").innerHTML=`<p class="no-results">Escolha um período entre ${date(today)} e ${date(end)}.</p>`;
+      $("summary").textContent="";
+      $("alerts").hidden=true;
       return;
     }
     const people=filteredPeople(), dow=$("weekday").value, kind=$("kind").value;
-    const matches=span(from,to).filter(d=>(!dow||weekday(d)===Number(dow)) &&
-      (!kind || people.some(p=>data.schedule[p.id]?.[d]===kind)));
-    const visible=kind?people.filter(p=>matches.some(d=>data.schedule[p.id]?.[d]===kind)):people;
-    $("timeline-heading").textContent=mode==="team"?"Escala publicada":"Linha do tempo";
-    $("timeline-summary").textContent=date(from)+" a "+date(to)+(mode==="team"?" · "+visible.length+" "+(visible.length===1?"pessoa":"pessoas"):"");
-    renderStats(from,to);
+    const range=span(from,to).filter(d=>!dow||weekday(d)===Number(dow));
+    const matches=range.filter(d=>!kind||people.some(p=>codeOf(p,d)===kind));
+    const visible=kind?people.filter(p=>matches.some(d=>codeOf(p,d)===kind)):people;
+    if(!range.includes(focusDay)) focusDay=range[0]||from;
+    renderKpis(people);
+    renderChart(people,range);
+    renderDay(people);
+    $("summary").textContent=date(from)+" a "+date(to)+" · "+plural(visible.length,"pessoa","pessoas");
     grid($("calendar"),visible,matches,data.schedule,kind,false);
+  }
+  function renderKpis(people) {
+    const now=coverage(people,today);
+    const saturday=span(today,end).find(d=>weekday(d)===6), sunday=span(today,end).find(d=>weekday(d)===0);
+    const alerts=data.alerts.filter(a=>people.some(p=>p.id===a.id));
+    const extra=people.filter(p=>p.role==="tecnico" && !active(p)).length;
+    const card=(label,value,note,cls="")=>`<article class="${cls}"><h3>${label}</h3><strong>${value}</strong><small>${note}</small></article>`;
+    const day=(label,d)=>{
+      const c=coverage(people,d);
+      return card(label+", "+short(d),c.field+(c.need!=null?`<i> de ${c.need}</i>`:""),c.need==null?"Em campo":c.short?"▼ Abaixo do pedido":"✓ Igual ao pedido",c.short?"bad":"");
+    };
+    $("kpis").innerHTML=card("Ativos no rodízio",now.total,extra?"+ "+plural(extra,"fora da conta","fora da conta"):"Todos contam")+
+      card("Em campo hoje",now.field,`${now.total?Math.round(now.field/now.total*100):0}% dos ativos`)+
+      card("De folga hoje",now.rest,now.away?plural(now.away,"ausente","ausentes")+" por outro motivo":"Ninguém ausente")+
+      day("Sábado",saturday)+day("Domingo",sunday)+
+      card("Alertas de regra",alerts.length,alerts.length?"▼ Veja quem e quando":"✓ Nenhuma regra quebrada",alerts.length?"bad":"good");
+    $("alerts").hidden=!alerts.length;
+    $("alerts").innerHTML=alerts.length?`<b>Regras quebradas</b><ul>${alerts.map(a=>`<li>${date(a.date)} · ${esc(a.name)} · ${esc(a.rule)}</li>`).join("")}</ul>`:"";
+  }
+  function renderChart(people,dates) {
+    const stats=dates.map(d=>coverage(people,d)), top=Math.max(1,...stats.map(s=>s.total));
+    const step=[1,2,5,10,20,25,50,100,200,500].find(n=>top/n<=4)||1000, ceiling=Math.ceil(top/step)*step;
+    const lines=Array.from({length:ceiling/step+1},(_,i)=>i*step);
+    const text=(d,s)=>`${s.field} em campo de ${s.total}`+(s.need!=null && dayType(d)!=="weekday"?`, pedido ${s.need}`:"");
+    $("chart").innerHTML=`<header><h2>Técnicos em campo por dia</h2><div class="legend"><span><i class="weekday"></i>Dia útil</span><span><i class="weekend"></i>Fim de semana</span>
+        <span><i class="holiday"></i>Feriado</span><span><u></u>Pedido</span></div></header>
+      <div class="plot"><div class="axis" aria-hidden="true">${lines.map(n=>`<span style="--at:${n/ceiling}">${n}</span>`).join("")}</div>
+      <div class="bars-scroll"><div class="bars" role="group" aria-label="Escolha um dia no gráfico" style="--n:${dates.length}">
+        ${lines.map(n=>`<hr style="--at:${n/ceiling}">`).join("")}
+        ${dates.map((d,i)=>{
+          const s=stats[i], kind=dayType(d);
+          return `<button class="col ${kind}" data-day="${d}" tabindex="${d===focusDay?0:-1}" aria-pressed="${d===focusDay}" aria-label="${esc(full(d))}: ${text(d,s)}">
+            <span><i style="height:${s.field/ceiling*100}%;--i:${i}"></i>${s.need!=null && kind!=="weekday"?`<u style="bottom:${s.need/ceiling*100}%"></u>`:""}</span>
+            ${i===0||d.slice(-2)==="01"?`<small>${months[Number(d.slice(5,7))-1]}</small>`:""}</button>`;
+        }).join("")}</div></div><div class="tip" hidden><b></b><span></span></div></div>`;
+    const chart=$("chart"), tip=chart.querySelector(".tip"), plot=chart.querySelector(".plot");
+    const point=event=>{
+      const bar=event.target.closest?.(".col");
+      tip.hidden=!bar;
+      if(!bar) return;
+      const d=bar.dataset.day, s=stats[dates.indexOf(d)], box=plot.getBoundingClientRect(), at=bar.getBoundingClientRect();
+      tip.firstElementChild.textContent=text(d,s);
+      tip.lastElementChild.textContent=caps(fmt(d,{weekday:"long",day:"numeric",month:"short"}))+(data.holidays[d]?" · "+data.holidays[d]:"");
+      tip.style.left=Math.max(0,Math.min(at.left-box.left-tip.offsetWidth/2,box.width-tip.offsetWidth))+"px";
+    };
+    const choose=bar=>{
+      focusDay=bar.dataset.day;
+      for(const el of chart.querySelectorAll(".col")) { el.setAttribute("aria-pressed",String(el===bar)); el.tabIndex=el===bar?0:-1; }
+      renderDay(people);
+      $("calendar").reach?.(focusDay);
+    };
+    chart.onpointerover=point;
+    chart.onfocusin=point;
+    chart.onpointerleave=()=>{ tip.hidden=true; };
+    chart.onclick=event=>{ const bar=event.target.closest(".col"); if(bar) choose(bar); };
+    chart.onkeydown=event=>{
+      const move={ArrowRight:1,ArrowLeft:-1}[event.key], bar=event.target.closest(".col");
+      const next=move && bar && chart.querySelector(`[data-day="${dates[dates.indexOf(bar.dataset.day)+move]}"]`);
+      if(!next) return;
+      event.preventDefault();
+      next.focus();
+      choose(next);
+    };
+  }
+  function renderDay(people) {
+    const c=coverage(people,focusDay), holiday=data.holidays[focusDay];
+    $("day-areas").innerHTML=`<h2>${caps(fmt(focusDay,{weekday:"long",day:"numeric",month:"long"}))}</h2>${holiday?`<p class="flag">${icon("flag")}${esc(holiday)}</p>`:""}
+      <p class="lead"><b>${c.field}</b> em campo de ${c.total}</p>
+      <ul>${c.areas.map(a=>{
+        const low=a.need!=null && a.field<a.need;
+        return `<li class="${low?"low":""}"><span>${esc(a.area)}</span><b>${a.field}<small>/${a.total}</small></b>
+          <div class="meter ${dayType(focusDay)}"><i style="width:${a.field/a.total*100}%"></i>${a.need!=null?`<u style="left:${a.need/a.total*100}%"></u>`:""}</div>
+          <small>${a.need==null?(a.total-a.field)+" fora de campo":(low?"▼ Pedido ":"Pedido ")+a.need}</small></li>`;
+      }).join("")}</ul>`;
   }
   function grid(container,people,dates,schedule,filter,preview) {
     if(!people.length || !dates.length) {
       container.innerHTML='<p class="no-results">Nenhum resultado para estes filtros.</p>';
       return;
     }
-    const group=preview || mode==="team";
+    const alerts=new Map(preview?[]:data.alerts.map(a=>[a.id,a.rule]));
     const monthStarts=new Map();
     const columns=dates.map((d,i)=>{
       const day=weekday(d);
@@ -343,18 +478,21 @@
           `<button data-person="${esc(p.id)}" data-index="${i}" data-iso="${d}" aria-label="${esc(label)}"
           ${p.id===person.id && d===selected?'aria-current="date"':""}>${esc(code||"—")}</button>`}</td>`;
       }).join("");
-      return `<tr class="${p.id===person.id?"current":""}"><th scope="row" class="name">${esc(p.name)}<small>${roles[p.role]}</small></th>${group?info:""}${cells}</tr>`;
+      return `<tr class="${p.id===person.id?"current":""}"><th scope="row" class="name">${esc(p.name)}<small>${alerts.has(p.id)?"⚠ "+esc(alerts.get(p.id)):p.role==="tecnico"&&!active(p)?caps(p.status):roles[p.role]}</small></th>${info}${cells}</tr>`;
     }).join("");
 
     const jumps=Array.from(monthStarts,([month,index])=>`<button data-jump="${index}" aria-pressed="${index===0}">${caps(months[Number(month.slice(5))-1])} ${month.slice(2,4)}</button>`).join("");
-    const meta=group?["Matrícula","Área","Supervisor","Fila"].map(v=>`<th scope="col" class="meta">${v}</th>`).join(""):"";
+    const meta=["Matrícula","Área","Supervisor","Fila"].map(v=>`<th scope="col" class="meta">${v}</th>`).join("");
+    const crew=people.filter(active);
+    const totals=dates.map(d=>`<th>${crew.filter(p=>schedule[p.id]?.[d]==="T").length}</th>`).join("");
     container.innerHTML=`<div class="grid-nav">
-      <div class="jumps">${group?'<button class="details">Dados</button>':""}${jumps}</div>
+      <div class="jumps"><button class="details">Dados</button>${jumps}</div>
       <div class="stepper"><button aria-label="Voltar na grade" data-step="-1">${icon("left")}</button><button aria-label="Avançar na grade" data-step="1">${icon("right")}</button></div>
       </div>
       <div class="scroller" tabindex="0" role="region" aria-label="${preview?"Prévia":"Escala publicada"}">
-      <table><thead><tr><th scope="col" class="name">Nome</th>${meta}${columns}</tr></thead><tbody>${rows}</tbody></table></div>
-      <div class="legend">${Object.entries(labels).map(([k,v])=>`<span><b class="${k}">${k}</b>${v}</span>`).join("")}<span>— Sem escala</span></div>`;
+      <table><thead><tr><th scope="col" class="name">Nome</th>${meta}${columns}</tr>
+      <tr class="sum"><th scope="row" class="name">Em campo</th>${'<th class="meta"></th>'.repeat(4)}${totals}</tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="legend">${Object.entries(labels).filter(([k])=>people.some(p=>dates.some(d=>schedule[p.id]?.[d]===k))).map(([k,v])=>`<span><b class="${k}">${k}</b>${v}</span>`).join("")}</div>`;
     const scroller=container.querySelector(".scroller");
     const dateHeads=Array.from(scroller.querySelectorAll("th.date"));
     const pinnedEdge=()=>{
@@ -439,75 +577,92 @@
         window.scrollTo(0,0);
       }
     };
-    if(group && window.innerWidth<1100) jump(0);
+    container.reach=d=>{ if(dates.includes(d)) jump(dates.indexOf(d)); };
+    if(window.innerWidth<1100) jump(0);
     highlight();
   }
 
+  // ---- Gerar escala ----
+  // Mesmo limite do motor: o domingo cabe até metade da área.
+  function advice(n,sunday,saturday) {
+    const half=Math.floor(n/2);
+    if(sunday>half) return {bad:true,text:"Domingo aceita até "+half+", metade da área. Acima disso alguém trabalharia 2 domingos seguidos."};
+    if(saturday<sunday) return {bad:true,text:"O sábado precisa ser igual ou maior que o domingo."};
+    const both=Math.min(Math.max(Math.floor((n+2)/4),n-sunday-saturday),n-2*sunday,n-saturday);
+    const every=Math.round(n/both);
+    return {text:both?"Folga dupla (sáb + dom) "+(every===1?"toda semana.":"a cada "+every+" semanas, em média."):"Sem folga dupla com estes números."};
+  }
+  const areaTeams = () => groupBy(data.people.filter(active),p=>p.area);
   function renderPlanner() {
-    const params={offset:0,minStaff:0,holidayOff:true,rotate:false,...data.params};
-    const dates=(id,label,value)=>`<label>${label}<input type="date" id="${id}" value="${value}" min="${today}" max="${end}" required></label>`;
+    const params={holiday:"sunday",compensate:true,...data.params};
+    const mondays=span(today,add(end,-13)).filter(d=>weekday(d)===1);
     $("planner").innerHTML=`<section class="rules">
-      <h2>${icon("generate")}Período e regras</h2>
-      <div class="settings">${dates("p-from","Início",today)}${dates("p-to","Fim",end)}
-        <label>Deslocamento das folgas<select id="offset">${days.map((_,i)=>option(i,i===0?"Padrão":"+"+i+(i===1?" dia":" dias"))).join("")}</select></label>
-        <label>Mínimo em trabalho por dia<input type="number" min="0" max="1000" required id="minimum" value="${Number(params.minStaff)}"></label>
-      </div>
-      <div class="checks">
-        <label>Folga em feriados<input id="holiday-off" type="checkbox" ${params.holidayOff?"checked":""}></label>
-        <label>Alternar folgas por semana<input id="rotate" type="checkbox" ${params.rotate?"checked":""}></label>
-      </div>
-      <div class="plan-window"><span id="plan-range"></span><div id="plan-sample" aria-hidden="true"></div></div>
+      <h2>${icon("week")}Quando e como</h2>
+      <label>Vale a partir de<select id="p-from">${mondays.map(d=>option(d,"Segunda, "+date(d))).join("")}</select><small>Os dias anteriores não mudam.</small></label>
+      <label>Em campo nos feriados<select id="holiday">${option("sunday","Mesma quantidade do domingo")+option("off","Ninguém trabalha")+option("normal","Dia normal")}</select></label>
+      <label class="switch"><input id="compensate" type="checkbox" ${params.compensate?"checked":""}><span>Dar folga compensatória (FC) na mesma semana a quem trabalhar no feriado</span></label>
+      <div class="fixed"><h3>Regras sempre aplicadas</h3><ul>${["2 folgas por semana","No máximo 5 dias seguidos","Nunca 2 domingos seguidos","Nunca 3 folgas seguidas","O dia de folga varia entre as semanas"].map(t=>`<li>${icon("check")}${t}</li>`).join("")}</ul></div>
     </section>
-    <section class="roster">
-      <div class="roster-head"><h2>${icon("team")}Pessoas na escala</h2>
-        <div><button type="button" class="text-button" id="everyone">Todos</button><button type="button" class="text-button" id="none">Limpar</button></div>
-      </div>
-      <div class="choices">${data.people.map(p=>`<label><input name="who" type="checkbox" value="${esc(p.id)}" checked><b>${esc(p.name)}</b><span>${roles[p.role]}</span><span>${esc(p.area)}</span></label>`).join("")}</div>
+    <section class="areas">
+      <h2>${icon("team")}Quantos em campo no fim de semana</h2>
+      ${Array.from(areaTeams(),([area,team])=>{
+        const n=team.length, last=data.targets.filter(t=>t.area===area).at(-1)||{};
+        const slider=(kind,label,value)=>`<label class="slider ${kind}">${label}<input type="range" min="0" max="${n}" value="${value}" data-kind="${kind}"><output>${value}</output></label>`;
+        return `<fieldset class="area" data-area="${esc(area)}"><legend><label><input type="checkbox" name="area" checked>${esc(area)}</label><small>${n} ativos</small></legend>
+          <div class="sliders">${slider("saturday","Sábado",last.saturday??Math.floor(n/2))}${slider("sunday","Domingo",last.sunday??Math.floor(n/3))}</div>
+          <div class="mini" aria-hidden="true">${"<i></i>".repeat(7)}</div><p class="advice" role="status"></p></fieldset>`;
+      }).join("")}
     </section>
     <div class="plan-action"><span id="plan-total" role="status"></span><button type="submit" class="primary">Gerar prévia ${icon("arrow")}</button></div>`;
-    $("offset").value=String(params.offset);
-    $("everyone").onclick=()=>checkPeople(true);
-    $("none").onclick=()=>checkPeople(false);
-    invalidate();
-  }
-  function summarizePlan() {
-    const count=all("[name=who]:checked").length;
-    const a=$("p-from").value,b=$("p-to").value;
-    const valid=a>=today && b<=end && a<=b;
-    const dates=valid?span(a,b):[];
-    $("plan-total").textContent=count+(count===1?" pessoa":" pessoas")+" · "+dates.length+(dates.length===1?" dia":" dias");
-    $("plan-range").textContent=valid?short(a)+" — "+short(b)+" · "+dates.filter(d=>data.holidays[d]).length+(dates.filter(d=>data.holidays[d]).length===1?" feriado":" feriados"):"Revise o período";
-    $("plan-sample").innerHTML=dates.map(d=>`<i class="${data.holidays[d]?"holiday":[0,6].includes(weekday(d))?"weekend":""}"></i>`).join("");
-  }
-  function checkPeople(value) {
-    all("[name=who]").forEach(el=>el.checked=value);
+    $("holiday").value=params.holiday;
     invalidate();
   }
   function invalidate() {
     $("planner").hidden=false;
     $("title").textContent="Gerar escala";
-    summarizePlan();
     reviewed=null;
     $("review").hidden=true;
     $("review").innerHTML="";
     notice();
+    const teams=areaTeams();
+    let people=0,bad=false;
+    for(const box of all(".area")) {
+      const n=teams.get(box.dataset.area).length, on=box.querySelector("[name=area]").checked;
+      const [sat,sun]=["saturday","sunday"].map(k=>{
+        const input=box.querySelector(`[data-kind=${k}]`);
+        input.nextElementSibling.textContent=input.value;
+        input.style.setProperty("--p",input.value/n*100+"%");
+        input.disabled=!on;
+        return Number(input.value);
+      });
+      const tip=advice(n,sun,sat), weekdays=n-(sat+sun)/5;
+      box.querySelectorAll(".mini i").forEach((bar,i)=>{ bar.style.height=Math.max(4,(i<5?weekdays:i===5?sat:sun)/n*100)+"%"; });
+      box.querySelector(".advice").textContent=on?tip.text:"Esta área não muda.";
+      box.classList.toggle("bad",on && Boolean(tip.bad));
+      box.classList.toggle("off",!on);
+      if(on) { people+=n; bad||=Boolean(tip.bad); }
+    }
+    $("plan-total").textContent=bad?"Ajuste as áreas marcadas em laranja.":people?plural(people,"técnico","técnicos")+" · até "+date(end):"Marque pelo menos uma área.";
+    $("planner").querySelector("[type=submit]").disabled=bad || !people;
   }
   function lock(flag) {
     busy=flag;
     for (const el of all("#planner :is(input,select,button),#tabs button,#profile,#publish")) el.disabled=flag;
   }
   function showReview(result,request) {
-    const conflicts=result.conflicts;
+    const {conflicts,warnings}=result;
     const people=data.people.filter(p=>request.ids.includes(p.id));
+    const list=items=>`<ul>${items.map(c=>"<li>"+esc(c.replace(/\b(\d{4})-(\d\d)-(\d\d)\b/g,"$3/$2/$1"))+"</li>").join("")}</ul>`;
     $("planner").hidden=true;
     $("title").textContent="Conferir escala";
     $("review").hidden=false;
-    $("review").innerHTML=`<div class="review-top"><button type="button" class="outline" id="edit-plan">${icon("left")}Ajustar regras</button>
-      <p>${people.length} ${people.length===1?"pessoa":"pessoas"} · ${date(request.start)} a ${date(request.end)}</p></div>
-      ${conflicts.length?`<div class="conflict" role="alert"><b>Conflitos encontrados (${conflicts.length})</b><ul>${conflicts.map(c=>"<li>"+esc(c)+"</li>").join("")}</ul></div>`:
-      '<p class="ok">Sem conflitos nas regras verificadas.</p>'}
+    $("review").innerHTML=`<div class="review-top"><button type="button" class="outline" id="edit-plan">${icon("left")}Ajustar</button>
+      <p>${plural(people.length,"técnico","técnicos")} · ${date(request.start)} a ${date(request.end)}</p></div>
+      ${conflicts.length?`<div class="conflict" role="alert"><b>${plural(conflicts.length,"conflito impede","conflitos impedem")} a publicação</b>${list(conflicts)}</div>`:
+      '<p class="ok">✓ Todas as regras foram conferidas, pessoa por pessoa.</p>'}
+      ${warnings.length?`<details class="warning"><summary>${plural(warnings.length,"aviso","avisos")} para conferir, sem impedir a publicação</summary>${list(warnings)}</details>`:""}
       <div id="preview-grid" class="panel"></div>
-      ${conflicts.length?"":'<p>A publicação substitui os dias selecionados e salva os parâmetros'+(source.demo?" neste navegador":"")+'.</p><button id="publish" class="primary">Publicar escala</button>'}`;
+      ${conflicts.length?"":'<div class="plan-action"><span>A publicação substitui a escala destas áreas a partir de '+date(request.start)+(source.demo?", só neste navegador":"")+'.</span><button id="publish" class="primary">Publicar escala</button></div>'}`;
     grid($("preview-grid"),people,span(request.start,request.end),result.schedule,"",true);
     reviewed=conflicts.length?null:request;
     if($("publish")) $("publish").onclick=publish;
@@ -519,19 +674,22 @@
     event.preventDefault();
     if (busy) return;
     invalidate();
-    const request={start:$("p-from").value,end:$("p-to").value,version:data.version,
-      ids:all("[name=who]:checked").map(input=>input.value),
-      params:{offset:Number($("offset").value),minStaff:Number($("minimum").value),
-              holidayOff:$("holiday-off").checked,rotate:$("rotate").checked}};
-    if (!request.ids.length || request.start>request.end) {
-      notice("Selecione pelo menos uma pessoa e confira as datas.");
-      $("notice").scrollIntoView({block:"center"});
-      return;
+    const targets={}, ids=[], teams=areaTeams();
+    for(const box of all(".area")) {
+      if(!box.querySelector("[name=area]").checked) continue;
+      const read=kind=>Number(box.querySelector(`[data-kind=${kind}]`).value);
+      targets[box.dataset.area]={sunday:read("sunday"),saturday:read("saturday")};
+      ids.push(...teams.get(box.dataset.area).map(p=>p.id));
     }
+    const request={start:$("p-from").value,end,version:data.version,ids,
+      params:{targets,holiday:$("holiday").value,compensate:$("compensate").checked}};
+    let problem="";
     lock(true);
     try { showReview(await source.preview(request),request); }
-    catch(error) { notice(error.message); $("notice").scrollIntoView({block:"center"}); }
-    finally { lock(false); }
+    catch(error) { problem=error.message; }
+    lock(false);
+    if(problem) { invalidate(); notice(problem); $("notice").scrollIntoView({block:"center"}); }
+    else for(const box of all(".area.off")) for(const input of box.querySelectorAll("[type=range]")) input.disabled=true;
   }
   async function publish() {
     if(!reviewed || busy) return;
@@ -545,14 +703,13 @@
       reviewed=null;
       data=await source.state(first,end,today);
       me=user(data.me);
-      person=user(request.ids[0]) || me;
-      selected=request.start;
+      person=user(person.id) || me;
       setupFilters();
-      $("from").value=request.start;
-      $("to").value=request.end;
+      focusDay=request.start;
       lock(false);
       show("team");
-      notice("Escala publicada"+(source.demo?" neste navegador":"")+" · "+date(request.start)+" a "+date(request.end)+".");
+      $("calendar").reach?.(request.start);
+      notice("Escala publicada"+(source.demo?" neste navegador":"")+" a partir de "+date(request.start)+".");
       $("title").focus();
       window.scrollTo(0,0);
     } catch(error) {
@@ -560,44 +717,37 @@
       else { notice(error.message); $("notice").scrollIntoView({block:"center"}); }
     } finally { lock(false); }
   }
-  $("strip").onclick=event=>{
+  const pick = d => { selected=d; renderWeek(); };
+  $("panes").onclick=event=>{
     const day=event.target.closest("[data-date]");
+    if (day) pick(day.dataset.date);
+  };
+  $("months").onclick=event=>{
+    const day=event.target.closest("[data-iso]");
     if (!day) return;
-    selected=day.dataset.date;
-    for(const button of all("#strip button")) button.setAttribute("aria-pressed",String(button===day));
-    detail();
-    highlightDate();
+    pick(day.dataset.iso);
+    $("panes").scrollIntoView({block:"nearest",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
   };
-  function highlightDate() {
-    for (const el of all("#calendar [aria-current]")) el.removeAttribute("aria-current");
-    const match=$("calendar").querySelector('[data-iso="'+selected+'"]');
-    if(match) match.setAttribute("aria-current","date");
-  }
+  $("month-legend").onclick=event=>{
+    const code=event.target.closest("[data-code]")?.dataset.code;
+    if (!code) return;
+    dimmed=dimmed===code?"":code;
+    renderMonths();
+    $("month-legend").querySelector(`[data-code="${code}"]`).focus();
+  };
   for(const el of all("#tabs button")) el.onclick=()=>show(el.dataset.view);
-  function moveWeek(target) {
-    selected=target>end?end:target;
-    renderWeek();
-    highlightDate();
-  }
-  $("prev-week").onclick=()=>moveWeek(add(selected,-7));
-  $("next-week").onclick=()=>moveWeek(add(selected,7));
-  $("today").onclick=()=>moveWeek(today);
-  $("subject").onchange=()=>{
-    person=user($("subject").value);
-    show(mode);
-  };
-  $("toggle-filters").onclick=()=>{
-    $("filters").hidden=!$("filters").hidden;
-    $("toggle-filters").setAttribute("aria-expanded",String(!$("filters").hidden));
-  };
+  $("prev-week").onclick=()=>pick(add(selected,-7)<first?first:add(selected,-7));
+  $("next-week").onclick=()=>pick(add(selected,7)>end?end:add(selected,7));
+  $("today").onclick=()=>pick(today);
+  $("subject").onchange=()=>{ person=user($("subject").value); show("week"); };
   window.addEventListener("resize",()=>{
     const visible=mode==="plan"?$("preview-grid"):$("calendar");
     visible?.querySelector(".scroller")?.onscroll?.();
   });
   $("filters").onsubmit=event=>event.preventDefault();
-  $("filters").oninput=renderCalendar;
-  $("search").oninput=renderCalendar;
-  $("clear").onclick=()=>{resetFilters();renderCalendar();};
+  $("filters").oninput=renderTeam;
+  $("more").onclick=()=>$("more").setAttribute("aria-expanded",String($("filters").classList.toggle("all")));
+  $("clear").onclick=()=>{resetFilters();renderTeam();};
   $("planner").onsubmit=preview;
   $("planner").oninput=invalidate;
   start();

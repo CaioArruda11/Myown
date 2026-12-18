@@ -120,8 +120,8 @@ def test_reject_wrong_key(backend):
 def test_graph_and_microsoft_flow(signing,backend):
     store, files = backend
     api = TestClient(create_app(store))
-    start = today_sp().isoformat()
-    end = (today_sp()+timedelta(days=29)).isoformat()
+    start = (today_sp()+timedelta(days=-today_sp().weekday() % 7)).isoformat()
+    end = (today_sp()+timedelta(days=36)).isoformat()
     url = f"/api/state?start={start}&end={end}"
     headers = {"Authorization":"Bearer "+signed(signing,role="coordenador")}
     state = api.get(url,headers=headers)
@@ -129,7 +129,7 @@ def test_graph_and_microsoft_flow(signing,backend):
     assert [p["id"] for p in state.json()["people"]]==["S","0007"]
     assert "1995" not in state.text and uid(12) not in state.text
     req = {"version":state.json()["version"],"start":start,"end":end,"ids":["0007"],
-           "params":{"offset":3,"minStaff":0,"holidayOff":True,"rotate":False}}
+           "params":{"targets":{},"holiday":"sunday","compensate":True}}
     review=api.post("/api/preview",headers=headers,json=req)
     assert review.status_code==200 and not files
     published=api.post("/api/publish",headers=headers,json=req)

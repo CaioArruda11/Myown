@@ -6,10 +6,10 @@ A demonstração usa pessoas e matrículas fictícias. As publicações ficam no
 
 ## Experimentar
 
-1. Em **Minha semana**, escolha um dia na faixa. Uma marca cheia indica trabalho, uma marca vazada indica dia sem turno e a faixa azul identifica a seleção. O navegador pode reduzir o movimento pela preferência do sistema.
-2. Em **Gestão**, use o seletor de pessoa para consultar seus indicadores e os filtros para reduzir a grade. Passe o ponteiro ou navegue com as setas para realçar a pessoa e a data. No celular, toque no cabeçalho de uma data para acompanhar a coluna. Clique ou toque numa célula para abrir a semana dessa pessoa. No celular, toque em **Dados** para retornar às colunas de identificação. Os botões de mês percorrem o período.
-3. Em **Gerar escala**, selecione pessoas, período, deslocamento e cobertura mínima. Gere uma prévia. Para experimentar um conflito, escolha uma pessoa e exija duas em trabalho por dia. Corrija o mínimo, confira a grade e publique. Alterar uma regra descarta a prévia anterior.
-4. Troque para o técnico da mesma equipe. Ele verá a própria escala. Recarregue para testar a persistência. O botão de publicar da demonstração grava apenas no navegador atual.
+1. Em **Minha semana**, escolha um dia nos sete painéis. Azul é trabalho e a janela aberta para o verde é folga. Duas folgas vizinhas formam uma só paisagem. Os calendários separam cinco colunas de dias úteis e duas de fim de semana, e a legenda destaca um tipo de dia. O movimento respeita a preferência do sistema.
+2. Em **Gestão**, os filtros valem para os indicadores, o gráfico e a grade. O gráfico mostra quantos técnicos estão em campo em cada dia e a marca escura mostra quantos foram pedidos. Escolha uma barra para ver o dia por área. Na grade, clique numa célula para abrir a semana da pessoa.
+3. Em **Gerar escala**, escolha a segunda-feira em que a mudança começa e quantos ficam em campo no sábado e no domingo de cada área. Os dias anteriores e as áreas desmarcadas não mudam. Confira a prévia e publique.
+4. Troque para o técnico da mesma equipe. Ele verá a própria escala. **Restaurar demonstração**, no rodapé, apaga o que foi publicado neste navegador.
 
 ## Acesso corporativo
 
@@ -24,13 +24,18 @@ A API revalida a identidade e o cadastro a cada chamada. O servidor calcula o co
 ## Regras desta etapa
 
 - O calendário começa hoje no fuso de São Paulo e termina no mesmo dia três meses depois, limitado ao último dia do mês. A faixa inclui os dias anteriores da semana em curso. Os registros usam datas civis ISO. A consulta da API admite até 100 datas dentro desse intervalo estendido.
-- A semana-base vai de segunda a domingo. A primeira folga usa o resto da divisão de (linha na fila − 1 + deslocamento) por sete. Por padrão a segunda é o dia seguinte na semana circular. Em rotação, uma folga permanece fixa e a outra alterna entre duas e três posições de distância, dentro da mesma semana. A referência de paridade é 01/01/2024. A posição de cada pessoa independe da ordem dos filtros.
-- **T** representa trabalho, **F** folga, **FR** feriado de folga, **FC** compensação e **FE** férias. O gerador preserva FC e FE já lançados. Com folga em feriados ativa, FR tem prioridade sobre T e F. As exceções podem reduzir os cinco dias de trabalho da semana-base. A demonstração inclui exemplos de FC e FE. O lançamento de ajustes individuais fica para a próxima etapa.
-- O mínimo de cobertura considera apenas as pessoas selecionadas e vale para cada dia, incluindo feriados. O valor zero desativa esse bloqueio. Um conflito impede a gravação. A cobertura é uma verificação da proposta, sem redistribuição automática. Limites entre duas publicações parciais, regras de descanso específicas, acordos de jornada e trocas precisam de validação operacional posterior.
-- Os indicadores descrevem a escala **prevista**. O último trabalho é o último T até hoje. O ciclo conta os T desde o início do histórico disponível, atravessa segundas-feiras e mostra quantos faltam para completar o próximo grupo de cinco. Três T deixam dois dias pendentes. Ao completar cinco, mostra “Completo” até o próximo T. A demonstração começa com 70 dias de histórico. Sem histórico, o contador começa em cinco. A aferição de presença depende de uma fonte futura de ponto.
-- O total de fins de semana usa o intervalo do filtro de datas. Sábado e domingo com T no mesmo par somam um. Os filtros de visibilidade da grade não alteram o ciclo nem o último dia. Os indicadores pertencem à pessoa do seletor superior.
+- Cada área tem uma fila com uma semana-padrão por técnico ativo, e toda segunda-feira cada um desce uma linha. Como cada linha é usada por uma pessoa em toda semana, a quantidade no sábado e no domingo sai exata.
+- Regras sempre aplicadas: duas folgas por semana, no máximo cinco dias seguidos de trabalho, nunca dois domingos seguidos, nunca três folgas seguidas. O dia útil de folga varia entre as semanas e a folga dupla é sábado e domingo.
+- Limites: o domingo aceita até metade da área e o sábado precisa ser igual ou maior que o domingo. Fora disso a área vira conflito e nada é publicado.
+- Uma mudança começa numa segunda-feira a partir de hoje e vale só dali em diante. Cada pessoa é encaixada conforme a escala que já cumpriu. Quando não há outro encaixe, alguém recebe três folgas na semana da virada e isso aparece como aviso.
+- Feriado: por padrão fica em campo a mesma quantidade do domingo, em rodízio. Os demais recebem **FR** e quem trabalha recebe **FC** num dia útil da mesma semana. Também é possível fechar no feriado ou tratá-lo como dia normal.
+- Férias, atestado, treinamento, falta, folga extra e afastamento já lançados são preservados. Se deixarem o dia abaixo do pedido, a prévia avisa. O lançamento desses ajustes pelo portal fica para a próxima etapa.
+- Duplados trabalham de segunda a sexta (**TD**) e, como os afastados (**AF**), não contam como ativos. Gestores seguem de segunda a sexta.
+- A prévia e a Gestão conferem a grade pronta, pessoa por pessoa, e listam qualquer regra quebrada.
+- Os indicadores descrevem a escala **prevista**. Dias seguidos conta os dias de trabalho até hoje sem folga no meio, mesmo ao cruzar semanas, com limite de cinco. A aferição de presença depende de uma fonte futura de ponto.
+- O total de fins de semana vai até o fim do horizonte. Sábado e domingo com trabalho no mesmo par somam um.
 - O aviso de aniversário considera hoje e os próximos 30 dias. Para 29/02 vale a data efetiva em ano bissexto. A API devolve um booleano. O aviso não cria uma folga.
-- O calendário adota as datas nacionais recorrentes, incluindo a Paixão de Cristo calculada pela Páscoa, e 9 de julho em SP. Os cartões mostram os dois próximos feriados nacionais e o próximo estadual. A grade destaca fins de semana em laranja e feriados em vermelho. Pontos facultativos, feriados locais e mudanças excepcionais de calendário ficam fora desta versão. Referências do [Ministério da Gestão](https://www.gov.br/gestao/pt-br/assuntos/noticias/2025/dezembro/confira-o-calendario-oficial-de-feriados-nacionais-e-pontos-facultativos-em-2026/) e da [Assembleia Legislativa de SP](https://www.al.sp.gov.br/repositorio/legislacao/lei/1997/lei-9497-05.03.1997.html).
+- O calendário adota as datas nacionais recorrentes, incluindo a Paixão de Cristo calculada pela Páscoa, e 9 de julho em SP. O cartão mostra os três próximos. A grade destaca fins de semana em laranja e feriados em vermelho. Pontos facultativos, feriados locais e mudanças excepcionais de calendário ficam fora desta versão. Referências do [Ministério da Gestão](https://www.gov.br/gestao/pt-br/assuntos/noticias/2025/dezembro/confira-o-calendario-oficial-de-feriados-nacionais-e-pontos-facultativos-em-2026/) e da [Assembleia Legislativa de SP](https://www.al.sp.gov.br/repositorio/legislacao/lei/1997/lei-9497-05.03.1997.html).
 
 ## Executar e testar
 
@@ -60,7 +65,7 @@ Após configurar o servidor, use `python -m uvicorn api.app:app --host 127.0.0.1
 | POST | `/api/preview` | Proposta e lista de conflitos |
 | POST | `/api/publish` | Revalida, recalcula e persiste se a lista de conflitos estiver vazia |
 
-As duas operações POST recebem `start`, `end`, `ids` (lista), `version` da leitura e `params` com `offset` de 0 a 6, `minStaff` de 0 a 1000, `rotate` e `holidayOff` booleanos. Conflitos de cobertura voltam na resposta com a proposta. HTTP 401 exige autenticação, 403 indica falta de vínculo ou escopo, 409 exige nova leitura, 422 indica entrada inválida e 503 indica uma dependência indisponível. A API trabalha com tipos de dia. Os horários do seletor são exclusivos da demonstração.
+As duas operações POST recebem `start`, `end`, `ids` (lista), `version` da leitura e `params` com `targets` (por área, `saturday` e `sunday`), `holiday` (`sunday`, `off` ou `normal`) e `compensate` booleano. `start` precisa ser uma segunda-feira. `conflicts` impede a publicação e `warnings` apenas avisa. HTTP 401 exige autenticação, 403 indica falta de vínculo ou escopo, 409 exige nova leitura, 422 indica entrada inválida e 503 indica uma dependência indisponível. A API trabalha com tipos de dia. Os horários do seletor são exclusivos da demonstração.
 
 ## Publicação
 

@@ -37,6 +37,9 @@ def check_range(start, end, write=False):
         raise Invalid()
     if last > today + timedelta(days=92):
         raise Invalid()
+    # A fila nova sempre começa numa segunda-feira, sem mexer na semana em curso.
+    if write and first.weekday() != 0:
+        raise Invalid()
 
 
 def authorized(roster, oid):
@@ -83,11 +86,15 @@ class Session:
         for p in self.scope:
             ident = p["id"]
             item = {k:p[k] for k in ("id","name","role","area","line")}
+            item["status"] = p.get("status") or "ativo"
             item["parent"] = p["parent"] if p["parent"] in self.by_id else None
             people.append(item)
             metrics[ident] = engine.metrics(p, self.schedule, today, start, end)
             schedule[ident] = {d:code for d,code in self.schedule.get(ident,{}).items() if start<=d<=end}
+        areas = {p["area"] for p in self.scope}
         return {
+            "alerts": engine.audit(self.scope, self.schedule, start, end),
+            "targets": [t for t in self.db.get("targets",[]) if t["area"] in areas],
             "me": self.actor["id"], "people": people, "version": self.version,
             "params": self.db.get("params",{}).get(self.actor["id"],{}),
             "schedule": schedule, "metrics": metrics,
@@ -110,6 +117,10 @@ class Session:
             updated = deepcopy(self.db)
             for ident, days in result["schedule"].items():
                 updated.setdefault("schedule",{}).setdefault(ident,{}).update(days)
+            chosen = {self.by_id[i]["area"] for i in req.ids if engine._is_active(self.by_id[i])}
+            for area in sorted(chosen & params["targets"].keys()):
+                updated.setdefault("targets",[]).append(
+                    {"area":area,"from":req.start,"holiday":params["holiday"],**params["targets"][area]})
             updated.setdefault("params",{})[self.actor["id"]] = params
             self.backend.save(updated,self.revision)
         return result

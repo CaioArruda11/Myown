@@ -9,9 +9,10 @@ from api.service import Conflict, today_sp
 
 
 START = today_sp().isoformat()
-END = (today_sp()+timedelta(days=14)).isoformat()
+MONDAY = (today_sp()+timedelta(days=-today_sp().weekday() % 7)).isoformat()
+END = (today_sp()+timedelta(days=28)).isoformat()
 URL = f"/api/state?start={START}&end={END}"
-RULES = {"offset":1, "minStaff":0,"holidayOff":True,"rotate":True}
+RULES = {"targets":{"Teste":{"sunday":0,"saturday":1}},"holiday":"sunday","compensate":True}
 
 
 class Memory:
@@ -49,7 +50,7 @@ def client(store, actor):
 
 
 def request(c, ids):
-    return {"start":START,"end":END,"ids":ids,"params":RULES,
+    return {"start":MONDAY,"end":END,"ids":ids,"params":RULES,
             "version":c.get(URL).json()["version"]}
 
 
@@ -87,6 +88,7 @@ def test_end_to_end_and_concurrent_writes():
     assert store.db["schedule"]["T9"]=={START:"FC"}
     assert "2020-01-01" in store.db["schedule"]["T1"]
     own=client(store,"T1").get(URL).json()
+    assert own["alerts"]==[] and own["targets"]==[{"area":"Teste","from":MONDAY,"holiday":"sunday","sunday":0,"saturday":1}]
     assert own["schedule"]["T1"]==preview.json()["schedule"]["T1"]
     assert own["params"]=={} and c.get(URL).json()["params"]==RULES
     other=client(store,"C1")
@@ -99,10 +101,12 @@ def test_conflicts_invalid_ranges_and_untrusted_fields():
     store=Memory()
     c=client(store,"C1")
     body=request(c,["T1"])
-    bad={**RULES,"minStaff":2}
+    bad={**RULES,"targets":{"Teste":{"sunday":1,"saturday":1}}}
     assert c.post("/api/publish",json={**body,"params":bad}).json()["conflicts"]
     for extra in ({"role":"coordenador"},{"schedule":{}},{"ids":[]},{"start":"2020-01-01"},
-                  {"ids":["T1","T1"]},{"params":{**RULES,"rotate":"false"}},{"params":{**RULES,"offset":9}}):
+                  {"ids":["T1","T1"]},{"params":{**RULES,"compensate":"false"}},{"params":{**RULES,"holiday":"x"}},
+                  {"params":{**RULES,"targets":{"Teste":{"sunday":-1,"saturday":1}}}},
+                  {"start":(today_sp()+timedelta(days=-today_sp().weekday() % 7 + 1)).isoformat()}):
         assert c.post("/api/publish",json={**body,**extra}).status_code==422
     assert store.rev==1
 
