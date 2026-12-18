@@ -6,8 +6,8 @@ A demonstração usa pessoas e matrículas fictícias. As publicações ficam no
 
 ## Experimentar
 
-1. Em **Minha semana**, escolha um dia na faixa. Uma marca cheia indica trabalho, uma marca vazada indica dia sem turno e o contorno âmbar identifica a seleção. O navegador pode reduzir o movimento pela preferência do sistema.
-2. Em **Equipe**, use o seletor de pessoa para consultar seus indicadores e os filtros para reduzir a grade. Clique numa célula para abrir a semana dessa pessoa. No celular, toque em **Dados** para retornar às colunas de identificação. Os botões de mês percorrem o período.
+1. Em **Minha semana**, escolha um dia na faixa. Uma marca cheia indica trabalho, uma marca vazada indica dia sem turno e a faixa azul identifica a seleção. O navegador pode reduzir o movimento pela preferência do sistema.
+2. Em **Gestão**, use o seletor de pessoa para consultar seus indicadores e os filtros para reduzir a grade. Passe o ponteiro ou navegue com as setas para realçar a pessoa e a data. No celular, toque no cabeçalho de uma data para acompanhar a coluna. Clique ou toque numa célula para abrir a semana dessa pessoa. No celular, toque em **Dados** para retornar às colunas de identificação. Os botões de mês percorrem o período.
 3. Em **Gerar escala**, selecione pessoas, período, deslocamento e cobertura mínima. Gere uma prévia. Para experimentar um conflito, escolha uma pessoa e exija duas em trabalho por dia. Corrija o mínimo, confira a grade e publique. Alterar uma regra descarta a prévia anterior.
 4. Troque para o técnico da mesma equipe. Ele verá a própria escala. Recarregue para testar a persistência. O botão de publicar da demonstração grava apenas no navegador atual.
 
@@ -34,7 +34,7 @@ A API revalida a identidade e o cadastro a cada chamada. O servidor calcula o co
 
 ## Executar e testar
 
-Rode a partir da pasta do projeto, com Python 3.11 ou superior e Node 22 ou superior. Para a demonstração autônoma, basta executar `node build.cjs demo` e abrir `dist/demo/index.html`. O arquivo inclui todo o CSS e JavaScript. Na branch de publicação, o único artefato servido é `portal-escala/index.html`.
+Rode a partir da pasta do projeto, com Python 3.11 ou superior e Node 22 ou superior. Para a demonstração autônoma, basta executar `node build.cjs demo` e abrir `dist/demo/index.html`. O arquivo inclui CSS, JavaScript e as fontes DM Sans e Barlow Condensed, com as licenças de distribuição em web/fonts.css. Na branch de publicação, o único artefato servido é `portal-escala/index.html`.
 
 ```sh
 python -m venv .venv

@@ -10,6 +10,7 @@ const read = file => fs.readFileSync(path.join(source,file),"utf8");
 const save = (file,text) => fs.writeFileSync(path.join(output,file),text);
 let html = read("index.html");
 if (mode === "demo") {
+  html = html.replace('<link rel="stylesheet" href="fonts.css">',()=>"<style>\n"+read("fonts.css")+"\n</style>");
   html = html.replace('<link rel="stylesheet" href="style.css">',()=>"<style>\n"+read("style.css")+"\n</style>");
   for (const file of ["engine.js","demo.js","app.js"]) {
     html = html.replace('<script src="'+file+'"></script>',()=>"<script>\n"+read(file)+"\n</script>");
@@ -27,6 +28,7 @@ if (mode === "demo") {
   }});
   save("redirect.html", '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Autenticação</title><body><script src="redirect.js"></script></body></html>');
   save("style.css",read("style.css"));
+  save("fonts.css",read("fonts.css"));
   save("app.js",read("app.js"));
   html = html.replace('<script src="engine.js"></script>',"").replace('src="demo.js"','src="corporate.js"');
   if (/src="(demo|engine).js"/.test(html)) throw Error("Build corporativo inválido.");

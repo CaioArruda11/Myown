@@ -3,56 +3,65 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#113e38">
+<meta name="theme-color" content="#1749de">
 <title>Portal de Escalas · 5×2</title>
+<link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <a class="skip" href="#main">Ir para a escala</a>
 <header class="mast">
   <div class="frame bar">
-    <div class="brand"><i aria-hidden="true"><b></b><b></b><b></b><b></b><b></b><b></b><b></b></i>Portal de Escalas</div>
+    <div class="brand" aria-label="5 por 2 Escalas">
+      <svg aria-hidden="true" viewBox="0 0 87 38"><g fill="currentColor" transform="translate(6 1) skewX(-9)">
+        <path d="M1 0h26v7H9l-.6 6Q11 11 16 11C32 11 30 36 13 36 5 36 0 32 0 25h9c.3 5.4 10 5.6 10-1.5 0-6-7-7.5-10-3.5H0Z"/>
+        <path d="M31 12l5-5 7 7 7-7 5 5-7 7 7 7-5 5-7-7-7 7-5-5 7-7Z"/>
+        <path d="M57 12C57 -5 84 -4 84 10c0 8-6 11-16 18h16v7H57v-6C62 22 75 16 75 11 75 5.4 66 5.4 66 12Z"/>
+      </g></svg>
+      <span>Escalas</span>
+    </div>
+    <nav id="tabs" aria-label="Visões da escala" hidden>
+      <button data-view="week"><span data-icon="week"></span>Minha semana</button>
+      <button data-view="team"><span data-icon="team"></span>Gestão</button>
+      <button data-view="plan"><span data-icon="generate"></span>Gerar escala</button>
+    </nav>
     <div id="identity"></div>
   </div>
 </header>
 <main class="frame" id="main" tabindex="-1">
   <section id="gate" aria-live="polite"><p>Carregando o portal…</p></section>
   <div id="portal" hidden>
-    <nav id="tabs" aria-label="Visões da escala">
-      <button data-view="week">Minha semana</button>
-      <button data-view="team">Equipe</button>
-      <button data-view="plan">Gerar escala</button>
-    </nav>
     <div class="page-title">
       <h1 id="title" tabindex="-1"></h1>
-      <div id="subject-box"><label for="subject">Consultar escala de</label><select id="subject"></select></div>
+      <label id="subject-box"><span id="subject-title">Consultar escala de</span>
+        <span class="select-link"><select id="subject"></select><span data-icon="down"></span></span>
+      </label>
+      <div id="range-controls">
+        <button id="today">Hoje</button>
+        <button id="prev-week" aria-label="Semana anterior" data-icon="left"></button>
+        <span id="week-range"></span>
+        <button id="next-week" aria-label="Próxima semana" data-icon="right"></button>
+      </div>
     </div>
     <div role="status" id="notice" hidden></div>
     <section id="week" aria-label="Escala individual">
-      <div class="week-top">
-        <div class="ticket">
-          <div class="ticket-head">
-            <div><span class="eyebrow">Escala 5 × 2</span><h2 id="week-range"></h2></div>
-            <div class="pair"><button id="prev-week" aria-label="Semana anterior">‹</button><button id="next-week" aria-label="Próxima semana">›</button></div>
-          </div>
-          <div class="strip" id="strip" role="group" aria-label="Escolha um dia"></div>
-          <div class="ticket-foot"><span><i></i>Trabalho</span><span><i></i>Folga ou afastamento</span><button id="today">Hoje</button></div>
-        </div>
-        <article class="detail panel" aria-live="polite" id="detail"></article>
-      </div>
+      <div id="detail" aria-live="polite"></div>
+      <div class="strip" id="strip" role="group" aria-label="Escolha um dia"></div>
     </section>
     <section id="overview" aria-label="Indicadores e calendário">
       <div id="metrics"></div>
       <div class="section-title">
         <div><h2 id="timeline-heading">Linha do tempo</h2><p id="timeline-summary"></p></div>
-        <button class="outline" id="toggle-filters" aria-controls="filters" aria-expanded="false">Filtros</button>
+        <div class="actions">
+          <label id="quick"><span data-icon="search"></span><input type="search" id="search" aria-label="Nome ou matrícula" placeholder="Nome ou matrícula"></label>
+          <button class="outline" id="toggle-filters" aria-controls="filters" aria-expanded="false"><span data-icon="filter"></span><span id="filter-text">Filtros</span></button>
+        </div>
       </div>
       <form id="filters" hidden>
         <label>De<input type="date" id="from" required></label>
         <label>Até<input type="date" id="to" required></label>
         <label>Dia da semana<select id="weekday"><option value="">Todos</option></select></label>
         <label>Tipo de dia<select id="kind"><option value="">Todos</option></select></label>
-        <label class="team-only">Nome ou matrícula<input type="search" id="search" placeholder="Buscar na equipe"></label>
         <label class="team-only">Área<select id="area"></select></label>
         <label class="team-only">Supervisor<select id="supervisor"></select></label>
         <button type="button" id="clear" class="outline">Limpar filtros</button>

@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const file = folder => pathToFileURL(path.resolve(__dirname,"../dist",folder,"index.html")).href;
 const screenshots = process.env.PORTAL_SCREENSHOTS;
 const shot = async (page,name) => {
+  if (screenshots) await page.evaluate(()=>Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{}))));
   if (screenshots) await page.screenshot({path:path.join(screenshots,name+".png"),fullPage:true,animations:"disabled"});
 };
 
@@ -31,13 +32,25 @@ const shot = async (page,name) => {
       const stamps=await $(".day i").evaluateAll(els=>els.map(el=>getComputedStyle(el).animationName));
       assert.ok(stamps.every(name=>name===(width===1440?"stamp":"none")));
       await checkFit();
+      await page.evaluate(()=>document.fonts.ready);
+      await shot(page,"inicio-"+width);
       await $("#next-week").click();
       await $("#prev-week").click();
       await $("#strip .day.work").first().focus();
       await page.keyboard.press("Enter");
+      await $("#shift").selectOption("1");
+      assert.match(await $("#detail").innerText(),/13:00/);
+      assert.equal(await $(".orb-track").getAttribute("data-start"),"13");
+      assert.equal(await $(".orb-track").evaluate(el=>el.getAnimations().length>0),width===1440);
       await $("#shift").selectOption("2");
+      assert.match(await $("#detail").innerText(),/22:00/);
+      assert.match(await $("#detail").innerText(),/dia seguinte/);
+      assert.equal(await $(".arc .run").count(),1);
+      if(width===1440) await shot(page,"noite");
       await $("#strip .day:not(.work)").first().click();
       assert.equal(await $("#shift").count(),0);
+      assert.equal(await $(".arc .run").count(),0);
+      if(width===390) await shot(page,"folga");
       await $("#strip .day.work").first().click();
       assert.equal(await $("#shift").inputValue(),"2");
       await $("#today").click();
@@ -48,6 +61,29 @@ const shot = async (page,name) => {
       assert.equal(await $("#calendar .date.weekend").count()>0,true);
       await checkFit();
       await shot(page,"equipe-"+width);
+      const head = $("#calendar thead .date").first();
+      if(width<=390) {
+        await head.tap();
+        assert.equal(await $("#calendar tbody .is-col").count(),11);
+        await $("#calendar tbody tr").nth(2).locator("button").first().tap();
+        assert.equal(await $("#subject").inputValue(),"S02");
+        await $('[data-view="team"]').tap();
+      } else {
+        await $("#calendar tbody tr").nth(4).locator("button").nth(3).hover();
+        assert.equal(await $("#calendar tbody tr.is-row").count(),1);
+        assert.equal(await $("#calendar tbody .is-col").count(),11);
+      }
+      await $("#calendar tbody tr").nth(2).locator("button").first().focus();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await $("#calendar tbody .is-row .is-col :focus").getAttribute("data-person"),"T01");
+      assert.equal(await $("#calendar tbody .is-row .is-col :focus").getAttribute("data-index"),"1");
+      await page.keyboard.press("ArrowUp");
+      await page.keyboard.press("ArrowLeft");
+      assert.equal(await $("#calendar tbody .is-row .is-col :focus").getAttribute("data-index"),"0");
+      if(width===1440)await shot(page,"realce");
+      assert.equal(await $("#filters").isVisible(),false);
+      await $("#toggle-filters").click();
       await $("#supervisor").selectOption("S01");
       assert.equal(await $("#calendar tbody tr").count(),5);
       await $("#area").selectOption("Campo");
@@ -72,10 +108,12 @@ const shot = async (page,name) => {
       assert.equal(await $("#subject option").count(),5);
       await $('[data-view="plan"]').click();
       assert.equal(await $('[name="who"]').count(),5);
+      await shot(page,"gerar-"+width);
       await $("#minimum").fill("100");
       await $("#planner [type=submit]").click();
       await $(".conflict").waitFor();
       assert.equal(await $("#publish").count(),0);
+      await $("#edit-plan").click();
       await $("#minimum").fill("0");
       await $("#offset").selectOption("2");
       await $("#planner [type=submit]").click();
