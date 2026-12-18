@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  const source = window.PortalSource;
+  let source = window.PortalSource;
   const $ = id => document.getElementById(id);
   const all = selector => Array.from(document.querySelectorAll(selector));
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -140,7 +140,7 @@
   }
   function renderIdentity() {
     if (source.demo) {
-      $("identity").innerHTML = `<span class="demo">Demonstração</span>
+      $("identity").innerHTML = `<span class="demo">Demonstração</span>${window.FolderSource?'<button id="use-real" class="outline">Usar dados reais</button>':""}
         <label class="profile-wrap"><span class="avatar">${esc(initials(me.name))}</span><span class="account-name">${esc(me.name)}<small>${roles[me.role]}</small></span>${icon("down")}
         <select id="profile" aria-label="Perfil fictício">${source.profiles.map(p=>option(p.id,roles[p.role]+" · "+p.name)).join("")}</select></label>`;
       $("profile").value=me.id;
@@ -148,13 +148,54 @@
         source.switchProfile(event.target.value);
         start();
       };
-      $("footer").innerHTML='<span>Demonstração com dados fictícios. As publicações ficam só neste navegador.</span><button id="reset" class="text-button">Restaurar demonstração</button>';
+      $("footer").innerHTML='<span>Demonstração com dados fictícios. As publicações ficam só neste navegador.</span><span><button id="use-real-small" class="text-button">Usar dados reais</button><button id="reset" class="text-button">Restaurar demonstração</button></span>';
       $("reset").onclick=()=>{ source.reset(); start(); };
+      for(const id of ["use-real","use-real-small"]) if($(id)) $(id).onclick=()=>askFolder();
     } else {
       $("identity").innerHTML = `<span>${esc(me.name)} · ${roles[me.role]}</span>${source.logout?'<button id="logout">Sair</button>':""}`;
       if(source.logout) $("logout").onclick=()=>source.logout();
       $("footer").textContent = "Os indicadores usam os dias previstos na escala publicada.";
+      if(source===window.FolderSource) {
+        $("footer").innerHTML=`<span>Dados reais lidos de "${esc(source.name)}", neste computador. Nada é enviado pela internet.</span><span><button id="refresh" class="text-button">Ler de novo</button><button id="leave" class="text-button">Desconectar</button></span>`;
+        $("refresh").onclick=()=>start();
+        $("leave").onclick=async()=>{ await source.forget(); source=window.PortalSource; start(); };
+      }
     }
+  }
+  // Escolha da pasta com os dados reais. O navegador exige um clique da pessoa.
+  async function askFolder(problem="") {
+    if(pending || busy) return;
+    const folder=window.FolderSource, known=await folder.remembered();
+    $("portal").hidden=true;
+    $("tabs").hidden=true;
+    $("identity").innerHTML="";
+    $("footer").textContent="";
+    $("gate").hidden=false;
+    $("gate").innerHTML=`<h1>Usar os dados reais</h1>
+      ${problem?`<p class="gate-problem" role="alert">${esc(problem)}</p>`:""}
+      <p>Escolha neste computador a pasta do portal que o OneDrive sincroniza do SharePoint. O portal procura a PO_GERAL.xlsx dentro dela. Os dados ficam no computador: nada é enviado pela internet.</p>
+      ${folder.canPick?"":"<p>Este navegador não abre pastas. Use o Chrome ou o Edge, ou abra só a planilha.</p>"}
+      <div class="gate-actions">${known?`<button id="again" class="primary">Continuar com "${esc(known.name)}"</button>`:""}
+      ${folder.canPick?`<button id="pick-folder" class="${known?"outline":"primary"}">${known?"Escolher outra pasta":"Escolher a pasta"}</button>`:""}
+      <button id="pick-book" class="outline">Abrir só a planilha</button><button id="back-demo" class="text-button">Ver demonstração</button></div>
+      <input type="file" id="book" accept=".xlsx" hidden>`;
+    const use=async work=>{
+      try { if(await work()===false) return; }
+      catch(error) { if(error.name!=="AbortError") askFolder("O navegador não abriu a pasta. Se a empresa bloqueia esse recurso, use Abrir só a planilha."); return; }
+      source=folder;
+      start();
+    };
+    if(known) $("again").onclick=()=>use(()=>folder.reopen(known,true));
+    if(folder.canPick) $("pick-folder").onclick=()=>use(()=>folder.pick());
+    $("pick-book").onclick=()=>$("book").click();
+    $("book").onchange=event=>{ const file=event.target.files[0]; if(file) use(async()=>folder.useFile(file)); };
+    $("back-demo").onclick=()=>{ source=window.PortalSource; start(); };
+  }
+  async function begin() {
+    const folder=window.FolderSource, known=folder && await folder.remembered();
+    if(!known) return start();
+    if(await folder.reopen(known,false).catch(()=>false)) { source=folder; return start(); }
+    askFolder();
   }
   async function start(login=false) {
     if (pending || busy) return;
@@ -189,7 +230,8 @@
       $("portal").hidden=false;
       show(viewer?"team":"week");
     } catch(error) {
-      if(source?.sharepoint) ready(error.message);
+      if(source && source===window.FolderSource) { pending=false; askFolder(error.message); }
+      else if(source?.real) ready(error.message);
       else ready(source?.demo ? "Verifique se o navegador permite armazenamento local e tente novamente." : "Não foi possível acessar a escala. Confira a conta e a configuração do portal.",!source?.demo);
       if (source?.demo) console.error(error);
     } finally { pending=false; }
@@ -735,10 +777,11 @@
     $("sample").hidden=!source.samplePdf || Boolean(report);
     $("pick").textContent=report?"Trocar PDF":"Escolher PDF";
     $("forget").hidden=!report;
+    $("store").textContent="Salvar "+source.place;
     $("store").hidden=!report || report.stored || !source.saveHours;
     $("drop-title").textContent=report?report.name:"Arraste o PDF do banco de horas para cá";
     $("drop-note").textContent=report?`Relatório de ${monthName(report.ref).toLowerCase()} de ${report.ref.slice(0,4)} · ${plural(report.rows.length,"técnico lido","técnicos lidos")}`:
-      source.saveHours?"O arquivo é lido neste navegador. Ele só vai para o SharePoint quando você escolher salvar.":"O arquivo é lido neste navegador. Nada é enviado nem salvo: ao recarregar a página, ele some.";
+      source.saveHours?`O arquivo é lido neste navegador. Ele só é guardado ${source.place} quando você escolher salvar.`:"O arquivo é lido neste navegador. Nada é enviado nem salvo: ao recarregar a página, ele some.";
     if(!report) return;
     const areas=[...new Set(report.rows.filter(r=>r.person).map(r=>r.person.area))].sort();
     const keep=$("h-area").value;
@@ -817,7 +860,7 @@
   $("store").onclick=async()=>{
     const mine=report;
     $("store").disabled=true;
-    hoursMessage("Salvando no SharePoint…");
+    hoursMessage("Salvando "+source.place+"…");
     try { await source.saveHours(mine.ref,mine.bytes); mine.stored=true; hoursMessage("PDF salvo. Os gestores verão este relatório ao abrir o portal."); }
     catch(error) { hoursMessage(error.message,true); }
     $("store").disabled=false;
@@ -1028,5 +1071,5 @@
   $("clear").onclick=()=>{resetFilters();renderTeam();};
   $("planner").onsubmit=preview;
   $("planner").oninput=invalidate;
-  start();
+  begin();
 })();

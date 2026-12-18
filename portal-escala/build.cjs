@@ -27,14 +27,14 @@ if (mode === "demo") {
 <meta name="viewport"`);
   html = html.replace('<link rel="stylesheet" href="fonts.css">',()=>"<style>\n"+read("fonts.css")+"\n</style>");
   html = html.replace('<link rel="stylesheet" href="style.css">',()=>"<style>\n"+read("style.css")+"\n</style>");
-  for (const file of ["engine.js","hours.js","demo.js","app.js"]) {
+  for (const file of ["engine.js","hours.js","demo.js","real.js","pasta.js","app.js"]) {
     html = html.replace('<script src="'+file+'"></script>',()=>"<script>\n"+read(file)+"\n</script>");
   }
 } else if (mode === "sharepoint") {
   // O SharePoint bloqueia script embutido. Tudo sai em arquivos .js da própria biblioteca.
-  save("portal.js",["engine.js","hours.js","sharepoint.js","app.js"].map(read).join("\n"));
+  save("portal.js",["engine.js","hours.js","real.js","sharepoint.js","app.js"].map(read).join("\n"));
   save("configuracao.exemplo.js",read("configuracao.exemplo.js"));
-  const version = require("node:crypto").createHash("sha256").update(read("app.js")+read("sharepoint.js")+read("hours.js")+read("engine.js")).digest("hex").slice(0,8);
+  const version = require("node:crypto").createHash("sha256").update(read("app.js")+read("real.js")+read("sharepoint.js")+read("hours.js")+read("engine.js")).digest("hex").slice(0,8);
   html = html.replace(/<script src="[^"]+"><\/script>\s*/g,"").replace(/<a class="skip".*?<\/a>\s*/,"").replace('<a class="brand" href="./"','<a class="brand"')
     .replace('<meta charset="utf-8">','<meta charset="utf-8">\n<base href="%PASTA%">')
     .replace('<link rel="stylesheet" href="fonts.css">',()=>"<style>"+read("fonts.css")+"</style>")
@@ -58,7 +58,7 @@ if (mode === "demo") {
   save("fonts.css",read("fonts.css"));
   save("app.js",read("app.js"));
   save("hours.js",read("hours.js"));
-  html = html.replace('<script src="engine.js"></script>',"").replace('src="demo.js"','src="corporate.js"');
+  html = html.replace('<script src="engine.js"></script>',"").replace('src="demo.js"','src="corporate.js"').replace(/<script src="(real|pasta)\.js"><\/script>\s*/g,"");
   if (/src="(demo|engine).js"/.test(html)) throw Error("Build corporativo inválido.");
 }
 save("index.html",html);

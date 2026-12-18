@@ -345,6 +345,14 @@ th.date.holiday{background:var(--red)}
 .panel .legend{margin-top:14px}
 .no-results,#gate{padding:24px 0}
 #gate p,#gate button{margin-top:24px}
+#gate p{max-width:64ch}
+#gate .gate-problem{background:#ffe1e4;color:#8f1220;border-radius:12px;padding:13px 18px;font-weight:620}
+.gate-actions{display:flex;flex-wrap:wrap;gap:0 10px}
+.gate-actions .outline{border-radius:99px;padding-inline:20px}
+#use-real{border-radius:99px;padding-inline:14px;font-size:13px;white-space:nowrap}
+@media(max-width:1320px){.demo{display:none}}
+#use-real-small{display:none}
+@media(max-width:1000px){#use-real{display:none}#use-real-small{display:inline-flex}}
 tbody tr.is-row>:is(td,th),tbody .is-col{background-image:linear-gradient(#1750ec17,#1750ec17)}
 tbody tr.is-row th.name,tbody .is-row .meta{background-color:#dbe6ff;color:#102f91}
 thead .is-col{box-shadow:inset 0 -4px #ffc532}

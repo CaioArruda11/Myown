@@ -73,6 +73,12 @@ As duas operações POST recebem `start`, `end`, `ids` (lista), `version` da lei
 
 O código fica em `portal-escala/` na branch padrão. A demonstração é servida em https://escala5x2.github.io/, pelo repositório `Escala5x2/escala5x2.github.io`, que recebe só os dois arquivos de `dist/demo`. A branch `portal-escala-pages` encaminha o endereço antigo para o novo. A publicação é manual e independente da branch de desenvolvimento. O pacote corporativo requer sua própria origem HTTPS e a API hospedada pela organização.
 
+## Dados reais numa pasta do computador
+
+No site, **Usar dados reais** pede uma pasta do computador, como a que o OneDrive sincroniza do SharePoint. O portal procura a `PO_GERAL.xlsx` nela e em até três níveis abaixo, e grava as publicações em `ESCALA PORTAL` e os PDFs em `BANCO DE HORAS`. Nada passa pela internet: a política da página bloqueia qualquer envio. Requer Chrome ou Edge no computador. Se a pasta não puder ser aberta, dá para abrir só a planilha, para consulta.
+
+Um `configuracao-portal.json` opcional na pasta define `foraDoRodizio` (`areas` e `supervisores`) e `quantidades` por área. Ele tem dados internos e não pode entrar neste repositório. `node tests/pasta.cjs` confere esse caminho.
+
 ## SharePoint
 
 `node build.cjs sharepoint` gera em `dist/sharepoint` a versão que roda dentro de uma página do SharePoint, com a sessão de quem a abre, sem servidor e sem registro no Entra.
